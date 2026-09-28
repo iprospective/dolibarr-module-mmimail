@@ -1,0 +1,184 @@
+<?php
+/* Copyright (C) 2026 MMI Mathieu Moulin iProspective <contact@iprospective.fr>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * \defgroup   mmimail     Module MMIMail
+ * \brief      Index des emails IMAP et webmail intégré (RM3217).
+ * \file       htdocs/custom/mmimail/core/modules/modMMIMail.class.php
+ * \ingroup    mmimail
+ */
+include_once DOL_DOCUMENT_ROOT.'/core/modules/DolibarrModules.class.php';
+
+/**
+ * Descripteur du module MMIMail.
+ */
+class modMMIMail extends DolibarrModules
+{
+	/**
+	 * Constructeur : nom, constantes, répertoires, permissions.
+	 *
+	 * @param DoliDB $db Database handler
+	 */
+	public function __construct($db)
+	{
+		global $langs, $conf;
+		$this->db = $db;
+
+		// Numéro libre dans la plage MMI (le plus haut utilisé était 437826).
+		$this->numero = 437827;
+		$this->rights_class = 'mmimail';
+		$this->family = "crm";
+		$this->module_position = '91';
+		$this->name = preg_replace('/^mod/i', '', get_class($this));
+		$this->description = "Index des emails IMAP, rattachement aux tiers et objets, webmail intégré";
+		$this->descriptionlong = "MMIMailDescription";
+		$this->editor_name = 'MMI Mathieu Moulin iProspective';
+		$this->editor_url = 'https://iprospective.fr';
+		$this->version = '0.1';
+		$this->const_name = 'MAIN_MODULE_'.strtoupper($this->name);
+		$this->picto = 'email';
+
+		$this->module_parts = array(
+			'triggers' => 1,
+			'hooks' => array('data' => array()),
+		);
+
+		// Répertoire temporaire (pièces jointes en cours de rédaction, RM3335).
+		$this->dirs = array("/mmimail/temp");
+
+		$this->config_page_url = array("setup.php@mmimail");
+
+		$this->hidden = false;
+		$this->depends = array();
+		$this->requiredby = array();
+		$this->conflictwith = array();
+		$this->langfiles = array("mmimail@mmimail");
+		$this->phpmin = array(7, 4);
+		$this->need_dolibarr_version = array(19, 0);
+
+		// Constantes de configuration. Les dossiers exclus par défaut sont ceux
+		// que le demandeur a explicitement mis hors périmètre (RM3217).
+		$this->const = array(
+			1 => array('MMIMAIL_EXCLUDED_FOLDERS_DEFAULT', 'chaine', 'personnel,privé,prive,personal,private', 'Dossiers IMAP jamais collectés (séparés par des virgules)', 0, 'current', 1),
+			2 => array('MMIMAIL_BODY_MAX_BYTES', 'chaine', '65536', 'Taille maximale du texte conservé pour un message', 0, 'current', 1),
+			3 => array('MMIMAIL_FETCH_BATCH', 'chaine', '200', 'Nombre de messages lus par lot lors d une passe', 0, 'current', 1),
+		);
+
+		$this->tabs = array();
+		$this->dictionaries = array();
+		$this->boxes = array();
+
+		// Tâches planifiées. Déclarées DÉSACTIVÉES : elles seront activées quand
+		// le moteur de collecte (RM3326) et la réconciliation (RM3330) seront livrés.
+		$this->cronjobs = array(
+			0 => array(
+				'label' => 'MMIMailSyncJob',
+				'jobtype' => 'method',
+				'class' => '/custom/mmimail/class/mmimailsync.class.php',
+				'objectname' => 'MmimailSync',
+				'method' => 'run',
+				'parameters' => '',
+				'comment' => 'Collecte incrémentale des comptes actifs',
+				'frequency' => 10,
+				'unitfrequency' => 60,
+				'status' => 0,
+				'test' => '$conf->mmimail->enabled',
+				'priority' => 50,
+			),
+			1 => array(
+				'label' => 'MMIMailReconcileJob',
+				'jobtype' => 'method',
+				'class' => '/custom/mmimail/class/mmimailreconcile.class.php',
+				'objectname' => 'MmimailReconcile',
+				'method' => 'run',
+				'parameters' => '',
+				'comment' => 'Réconciliation nocturne des emplacements IMAP',
+				'frequency' => 1,
+				'unitfrequency' => 3600 * 24,
+				'status' => 0,
+				'test' => '$conf->mmimail->enabled',
+				'priority' => 60,
+			),
+		);
+
+		// Permissions. 'readall' donne accès à toutes les boîtes ; sans lui, un
+		// utilisateur ne voit que celles où il figure (utilisateur ou groupe).
+		$this->rights = array();
+		$r = 0;
+		$this->rights[$r][0] = $this->numero.sprintf("%02d", $r + 1);
+		$this->rights[$r][1] = 'Lire les emails des boîtes autorisées';
+		$this->rights[$r][4] = 'message';
+		$this->rights[$r][5] = 'read';
+		$r++;
+		$this->rights[$r][0] = $this->numero.sprintf("%02d", $r + 1);
+		$this->rights[$r][1] = 'Lire les emails de TOUTES les boîtes';
+		$this->rights[$r][4] = 'message';
+		$this->rights[$r][5] = 'readall';
+		$r++;
+		$this->rights[$r][0] = $this->numero.sprintf("%02d", $r + 1);
+		$this->rights[$r][1] = 'Utiliser le webmail (écrire, répondre, déplacer)';
+		$this->rights[$r][4] = 'webmail';
+		$this->rights[$r][5] = 'use';
+		$r++;
+		$this->rights[$r][0] = $this->numero.sprintf("%02d", $r + 1);
+		$this->rights[$r][1] = 'Archiver les emails (déplacement IMAP par année)';
+		$this->rights[$r][4] = 'archive';
+		$this->rights[$r][5] = 'run';
+		$r++;
+		$this->rights[$r][0] = $this->numero.sprintf("%02d", $r + 1);
+		$this->rights[$r][1] = 'Administrer les comptes de messagerie';
+		$this->rights[$r][4] = 'account';
+		$this->rights[$r][5] = 'admin';
+		$r++;
+
+		$this->menu = array();
+	}
+
+	/**
+	 * Activation du module : crée les tables puis les constantes, droits et menus.
+	 *
+	 * @param  string $options Options d'activation
+	 * @return int             1 si OK, 0 sinon
+	 */
+	public function init($options = '')
+	{
+		global $conf, $langs;
+
+		$result = $this->_load_tables('/mmimail/sql/');
+		if ($result < 0) {
+			return -1;
+		}
+
+		$sql = array();
+
+		return $this->_init($sql, $options);
+	}
+
+	/**
+	 * Désactivation du module. Les tables sont CONSERVÉES : l'index représente
+	 * un travail de collecte long, et aucune donnée IMAP n'a été modifiée.
+	 *
+	 * @param  string $options Options
+	 * @return int             1 si OK, 0 sinon
+	 */
+	public function remove($options = '')
+	{
+		$sql = array();
+
+		return $this->_remove($sql, $options);
+	}
+}
