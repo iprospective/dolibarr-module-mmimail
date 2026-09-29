@@ -247,12 +247,14 @@ class MmimailSync
 		// temps qu'un autre item derrière lui décale l'analyse des réponses de
 		// la librairie dès que la structure est imbriquée (constaté en réel :
 		// l'en-tête revenait vide et un morceau de structure servait de clé).
+		// Et la structure elle-même se lit BRUTE, puis s'analyse ici : celui de
+		// la librairie ne referme pas les listes imbriquées.
 		$fields = array('UID', 'FLAGS', 'INTERNALDATE', 'RFC822.SIZE', 'BODY.PEEK[HEADER]');
 
 		foreach (array_chunk($uids, $batch) as $chunk) {
 			try {
 				$items = $protocol->fetchItems($fields, $chunk, null, true);
-				$structures = $protocol->fetchItems(array('UID', 'BODYSTRUCTURE'), $chunk, null, true);
+				$structures = $protocol->fetchStructureRaw($chunk);
 			} catch (Exception $e) {
 				$this->error = $e->getMessage();
 				$this->stats['errors']++;
@@ -268,7 +270,7 @@ class MmimailSync
 				$uid = (int) $uid;
 				$this->stats['fetched']++;
 				if (is_array($structures) && isset($structures[$uid])) {
-					$fieldsOfMessage['BODYSTRUCTURE'] = self::fieldValue((array) $structures[$uid], array('BODYSTRUCTURE'));
+					$fieldsOfMessage['BODYSTRUCTURE'] = MmimailBodystructure::parseRaw($structures[$uid]);
 				}
 				$res = $this->storeOne($protocol, $account, $folder, $uidvalidity, $uid, $fieldsOfMessage);
 				if ($res > 0) {

@@ -19,6 +19,117 @@
 class MmimailBodystructure
 {
 	/**
+	 * Analyse une BODYSTRUCTURE brute (texte renvoyé par le serveur).
+	 *
+	 * On n'utilise pas l'analyseur de la librairie : il ne referme pas les
+	 * listes imbriquées et rend une structure à plat (vu en réel : un PDF
+	 * enregistré en text/plain, et plus aucun corps retrouvé).
+	 *
+	 * Gère : listes parenthésées, chaînes entre guillemets avec échappements,
+	 * NIL (rendu par null), nombres et atomes.
+	 *
+	 * @param  string $raw Texte de la structure, parenthèses comprises
+	 * @return array       Structure imbriquée, ou tableau vide si illisible
+	 */
+	public static function parseRaw($raw)
+	{
+		$raw = trim((string) $raw);
+		if ($raw === '' || $raw[0] !== '(') {
+			return array();
+		}
+		$pos = 0;
+		$parsed = self::parseList($raw, $pos);
+
+		return is_array($parsed) ? $parsed : array();
+	}
+
+	/**
+	 * Analyse une liste à partir de la position courante.
+	 *
+	 * @param  string $raw Texte complet
+	 * @param  int    $pos Position courante (sur « ( »), avancée en sortie
+	 * @return array       Éléments de la liste
+	 */
+	private static function parseList($raw, &$pos)
+	{
+		$items = array();
+		$len = strlen($raw);
+		$pos++; // passe la parenthèse ouvrante
+
+		while ($pos < $len) {
+			$c = $raw[$pos];
+			if ($c === ' ') {
+				$pos++;
+				continue;
+			}
+			if ($c === ')') {
+				$pos++;
+				return $items;
+			}
+			if ($c === '(') {
+				$items[] = self::parseList($raw, $pos);
+				continue;
+			}
+			if ($c === '"') {
+				$items[] = self::parseQuoted($raw, $pos);
+				continue;
+			}
+			$items[] = self::parseAtom($raw, $pos);
+		}
+
+		return $items;
+	}
+
+	/**
+	 * Analyse une chaîne entre guillemets.
+	 *
+	 * @param  string $raw Texte complet
+	 * @param  int    $pos Position courante (sur le guillemet ouvrant)
+	 * @return string      Contenu, échappements résolus
+	 */
+	private static function parseQuoted($raw, &$pos)
+	{
+		$pos++; // guillemet ouvrant
+		$out = '';
+		$len = strlen($raw);
+		while ($pos < $len) {
+			$c = $raw[$pos];
+			if ($c === '\\' && $pos + 1 < $len) {
+				$out .= $raw[$pos + 1];
+				$pos += 2;
+				continue;
+			}
+			if ($c === '"') {
+				$pos++;
+				return $out;
+			}
+			$out .= $c;
+			$pos++;
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Analyse un atome (nombre, NIL, mot-clé).
+	 *
+	 * @param  string $raw Texte complet
+	 * @param  int    $pos Position courante
+	 * @return mixed       null pour NIL, chaîne sinon
+	 */
+	private static function parseAtom($raw, &$pos)
+	{
+		$len = strlen($raw);
+		$start = $pos;
+		while ($pos < $len && $raw[$pos] !== ' ' && $raw[$pos] !== ')' && $raw[$pos] !== '(') {
+			$pos++;
+		}
+		$atom = substr($raw, $start, $pos - $start);
+
+		return (dol_strtoupper($atom) === 'NIL') ? null : $atom;
+	}
+
+	/**
 	 * Aplatit la structure en liste de parties.
 	 *
 	 * @param  array  $struct Structure telle que renvoyée par le serveur

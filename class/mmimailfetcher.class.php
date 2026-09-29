@@ -84,16 +84,16 @@ class MmimailFetcher
 		$sync = $conn['sync'];
 
 		try {
-			$structures = $protocol->fetchItems(array('UID', 'BODYSTRUCTURE'), array((int) $location->uid), null, true);
+			$structures = $protocol->fetchStructureRaw(array((int) $location->uid));
 		} catch (Exception $e) {
 			$this->error = $e->getMessage();
 			$protocol->logout();
 			return $out;
 		}
 
-		$fields = isset($structures[(int) $location->uid]) ? (array) $structures[(int) $location->uid] : array();
-		$structure = MmimailSync::fieldValue($fields, array('BODYSTRUCTURE'));
-		if (!is_array($structure)) {
+		$structure = isset($structures[(int) $location->uid])
+			? MmimailBodystructure::parseRaw($structures[(int) $location->uid]) : array();
+		if (empty($structure)) {
 			// Le message n'est plus à cet endroit : la réconciliation (RM3330)
 			// le retrouvera ; ici on le dit, on n'invente pas.
 			$this->error = 'Message introuvable à son emplacement enregistré';
@@ -122,6 +122,11 @@ class MmimailFetcher
 		$body = MmimailBodystructure::pickBodyPart($parts);
 		$out['attachments'] = MmimailBodystructure::attachments($parts, $body);
 		$out['ok'] = ($out['html'] !== '' || $out['text'] !== '');
+		if (!$out['ok'] && $this->error === '') {
+			// Ne jamais renvoyer un échec sans motif : l'utilisateur voyait
+			// « l'original n'a pas pu être relu () », parenthèses vides.
+			$this->error = 'aucune partie texte lisible dans ce message';
+		}
 
 		$protocol->logout();
 
@@ -147,16 +152,16 @@ class MmimailFetcher
 		$sync = $conn['sync'];
 
 		try {
-			$structures = $protocol->fetchItems(array('UID', 'BODYSTRUCTURE'), array((int) $location->uid), null, true);
+			$structures = $protocol->fetchStructureRaw(array((int) $location->uid));
 		} catch (Exception $e) {
 			$this->error = $e->getMessage();
 			$protocol->logout();
 			return -1;
 		}
-		$fields = isset($structures[(int) $location->uid]) ? (array) $structures[(int) $location->uid] : array();
-		$structure = MmimailSync::fieldValue($fields, array('BODYSTRUCTURE'));
+		$structure = isset($structures[(int) $location->uid])
+			? MmimailBodystructure::parseRaw($structures[(int) $location->uid]) : array();
 		$encoding = '';
-		if (is_array($structure)) {
+		if (!empty($structure)) {
 			foreach (MmimailBodystructure::flatten($structure) as $part) {
 				if ($part['part_id'] === $partId) {
 					$encoding = $part['encoding'];
