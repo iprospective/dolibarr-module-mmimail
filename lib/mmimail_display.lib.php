@@ -126,6 +126,71 @@ function mmimailElementLink($db, $element_type, $fk_element)
 }
 
 /**
+ * Taille lisible : 1,2 Mo plutôt que 1 251 209 octets.
+ *
+ * `dol_print_size()` s'arrête aux kilo-octets et arrondit à l'entier : sur des
+ * messages qui pèsent couramment plusieurs mégaoctets, la colonne devenait
+ * illisible.
+ *
+ * @param  int $bytes Taille en octets
+ * @return string     Taille avec son unité
+ */
+function mmimailHumanSize($bytes)
+{
+	global $langs;
+
+	$bytes = (int) $bytes;
+	if ($bytes <= 0) {
+		return '';
+	}
+
+	$units = array('o', 'Ko', 'Mo', 'Go', 'To');
+	$index = 0;
+	$value = $bytes;
+	while ($value >= 1024 && $index < count($units) - 1) {
+		$value = $value / 1024;
+		$index++;
+	}
+	// Les octets et kilo-octets n'ont pas besoin de décimale ; au-delà, elle
+	// porte l'information utile (1,2 Mo vs 1 Mo).
+	$decimals = ($index >= 2 && $value < 100) ? 1 : 0;
+
+	return price($value, 0, $langs, 0, 0, $decimals).' '.$units[$index];
+}
+
+/**
+ * Le correspondant, sous forme de lien quand son adresse est reliée à une fiche.
+ *
+ * Un nom affiché en texte brut n'apprend rien : ce qu'on veut, depuis une liste
+ * d'échanges, c'est atteindre la fiche du client en un clic. Le contact passe
+ * avant le tiers (plus précis) ; sans fiche reliée, on rend le nom tel quel.
+ *
+ * @param  DoliDB $db         Base
+ * @param  int    $fk_address Adresse du correspondant
+ * @param  string $fallback   Nom ou adresse à afficher faute de fiche
+ * @return string             Code HTML
+ */
+function mmimailPeerLink($db, $fk_address, $fallback)
+{
+	if ($fk_address > 0) {
+		$sql = "SELECT element_type, fk_element FROM ".MAIN_DB_PREFIX."mmimail_address_link";
+		$sql .= " WHERE fk_address = ".(int) $fk_address;
+		$sql .= " AND element_type IN ('socpeople', 'societe')";
+		$sql .= " ORDER BY CASE element_type WHEN 'socpeople' THEN 0 ELSE 1 END";
+		$sql .= " LIMIT 1";
+		$resql = $db->query($sql);
+		if ($resql && ($obj = $db->fetch_object($resql))) {
+			$link = mmimailElementLink($db, $obj->element_type, (int) $obj->fk_element);
+			if ($link !== '') {
+				return $link;
+			}
+		}
+	}
+
+	return dol_escape_htmltag((string) $fallback);
+}
+
+/**
  * Pastille du sens du message.
  *
  * @param  string $direction in | out

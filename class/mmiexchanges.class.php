@@ -89,7 +89,7 @@ class MmiExchanges
 					}
 					$rows[] = $row + array('channel' => 'other', 'direction' => 'in', 'peer' => '',
 						'subject' => '', 'excerpt' => '', 'url' => '', 'badges' => '',
-						'location' => '', 'module' => '');
+						'links' => '', 'location' => '', 'module' => '');
 				}
 			}
 		}
@@ -124,11 +124,12 @@ class MmiExchanges
 		$out .= '<th></th>';
 		$out .= '<th>'.$langs->trans("MMIExchangePeer").'</th>';
 		$out .= '<th>'.$langs->trans("Subject").'</th>';
+		$out .= '<th>'.$langs->trans("MMIMailLinkedTo").'</th>';
 		$out .= '<th>'.$langs->trans("MMIMailLocation").'</th>';
 		$out .= '</tr>';
 
 		if (empty($rows)) {
-			$out .= '<tr class="oddeven"><td colspan="6" class="opacitymedium center">'.$langs->trans("MMIExchangeNone").'</td></tr>';
+			$out .= '<tr class="oddeven"><td colspan="7" class="opacitymedium center">'.$langs->trans("MMIExchangeNone").'</td></tr>';
 		}
 
 		foreach ($rows as $row) {
@@ -156,6 +157,7 @@ class MmiExchanges
 				$out .= '<br><span class="opacitymedium small">'.dol_escape_htmltag(dol_trunc($excerpt, 140), 0, 1).'</span>';
 			}
 			$out .= '</td>';
+			$out .= '<td class="tdoverflowmax300">'.$row['links'].'</td>';
 			$out .= '<td class="opacitymedium small tdoverflowmax200">'.dol_escape_htmltag($row['location']).'</td>';
 			$out .= '</tr>';
 		}

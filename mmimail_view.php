@@ -83,7 +83,7 @@ if ($location !== null && $location->state !== 'present') {
 	print ' <span class="badge badge-status8 badge-status">'.dol_escape_htmltag($location->state).'</span>';
 }
 print '</td></tr>';
-print '<tr><td>'.$langs->trans("Size").'</td><td>'.dol_print_size((int) $message->size_bytes).'</td></tr>';
+print '<tr><td>'.$langs->trans("Size").'</td><td>'.mmimailHumanSize((int) $message->size_bytes).'</td></tr>';
 if ($message->fk_actioncomm > 0) {
 	require_once DOL_DOCUMENT_ROOT.'/comm/action/class/actioncomm.class.php';
 	$event = new ActionComm($db);
@@ -158,7 +158,7 @@ if (!empty($attachments)) {
 		print '<tr class="oddeven">';
 		print '<td>'.dol_escape_htmltag($att->filename).'</td>';
 		print '<td class="opacitymedium small">'.dol_escape_htmltag($att->mimetype).'</td>';
-		print '<td class="right">'.dol_print_size((int) $att->filesize).'</td>';
+		print '<td class="right">'.mmimailHumanSize((int) $att->filesize).'</td>';
 		print '<td class="right">';
 		if ($location !== null && $att->part_id !== '') {
 			$dl = dol_buildpath('/mmimail/mmimail_attachment.php', 1).'?id='.$id.'&attid='.$att->rowid.'&token='.newToken();

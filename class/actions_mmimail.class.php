@@ -80,7 +80,7 @@ class ActionsMmimail
 		$fromWhere = mmimailListSql($this->db, $user, $listFilters);
 
 		$sql = "SELECT DISTINCT m.rowid, m.subject, m.date_msg, m.direction, m.has_attachments,";
-		$sql .= " a.email as sender_email, a.display_name_last as sender_name, b.body_text";
+		$sql .= " m.fk_sender_address, a.email as sender_email, a.display_name_last as sender_name, b.body_text";
 		$sql .= $fromWhere;
 		$sql .= " ORDER BY m.date_msg DESC";
 		// Le socle retrie et pagine l'ensemble des canaux : on lui remonte une
@@ -100,11 +100,12 @@ class ActionsMmimail
 				'date'      => $this->db->jdate($obj->date_msg),
 				'channel'   => 'email',
 				'direction' => $obj->direction,
-				'peer'      => dol_escape_htmltag($peer),
+				'peer'      => mmimailPeerLink($this->db, (int) $obj->fk_sender_address, $peer),
 				'subject'   => dol_escape_htmltag((string) $obj->subject),
 				'excerpt'   => (string) $obj->body_text,
 				'url'       => dol_buildpath('/mmimail/mmimail_view.php', 1).'?id='.(int) $obj->rowid,
 				'badges'    => (!empty($obj->has_attachments) ? '<span title="'.$langs->trans("MMIMailHasAttachment").'">📎</span>' : ''),
+				'links'     => mmimailLinksToHtml($this->db, (int) $obj->rowid, 3),
 				'location'  => mmimailLocationLabel($this->db, (int) $obj->rowid, $user),
 				'module'    => 'mmimail',
 			);

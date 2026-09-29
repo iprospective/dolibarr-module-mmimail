@@ -88,6 +88,14 @@ MmimailTestRun::same('', trim($html), 'un message sans rattachement n\'affiche r
 MmimailTestRun::ok(strpos(mmimailDirectionBadge('out'), 'badge') !== false, 'la pastille de sens est rendue');
 MmimailTestRun::ok(mmimailElementLink($db, 'inconnu', 1) === '', 'un type d\'élément inconnu ne casse pas l\'affichage');
 
+MmimailTestRun::group('Tailles lisibles');
+
+MmimailTestRun::same('512 o', mmimailHumanSize(512), 'les petites tailles restent en octets');
+MmimailTestRun::same('2 Ko', mmimailHumanSize(2048), 'les kilo-octets sans décimale');
+MmimailTestRun::ok(preg_match('/^1[.,]2 Mo$/', mmimailHumanSize(1251209)) === 1, '1 251 209 octets s\'affiche 1,2 Mo');
+MmimailTestRun::ok(preg_match('/^1[.,]5 Go$/', mmimailHumanSize(1610612736)) === 1, 'les gigaoctets sont gérés');
+MmimailTestRun::same('', mmimailHumanSize(0), 'une taille inconnue n\'affiche rien plutôt que « 0 o »');
+
 // Ménage
 $db->query("DELETE FROM ".MAIN_DB_PREFIX."mmimail_acl WHERE fk_account = ".(int) $accountId);
 $db->query("DELETE FROM ".MAIN_DB_PREFIX."mmimail_location WHERE fk_message = ".(int) $msgId);

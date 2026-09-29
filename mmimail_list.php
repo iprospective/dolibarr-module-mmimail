@@ -41,7 +41,7 @@ if ($resql && ($obj = $db->fetch_object($resql))) {
 }
 
 $sql = "SELECT DISTINCT m.rowid, m.subject, m.date_msg, m.direction, m.has_attachments, m.size_bytes,";
-$sql .= " a.email as sender_email, a.display_name_last as sender_name";
+$sql .= " m.fk_sender_address, a.email as sender_email, a.display_name_last as sender_name";
 $sql .= $fromWhere;
 $sql .= " ORDER BY m.date_msg DESC";
 $sql .= $db->plimit($limit, $offset);
@@ -101,14 +101,14 @@ while ($resql && ($obj = $db->fetch_object($resql))) {
 	print '<td class="nowraponall">'.dol_print_date($db->jdate($obj->date_msg), 'dayhour').'</td>';
 	print '<td class="center">'.mmimailDirectionBadge($obj->direction).'</td>';
 	print '<td class="tdoverflowmax200" title="'.dol_escape_htmltag((string) $obj->sender_email).'">';
-	print dol_escape_htmltag((string) ($obj->sender_name ?: $obj->sender_email));
+	print mmimailPeerLink($db, (int) $obj->fk_sender_address, (string) ($obj->sender_name ?: $obj->sender_email));
 	print '</td>';
 	print '<td class="tdoverflowmax300"><a href="'.$url.'">';
 	print dol_escape_htmltag((string) ($obj->subject !== '' ? $obj->subject : '('.$langs->trans("NoSubject").')'));
 	print '</a>'.($obj->has_attachments ? ' <span title="'.$langs->trans("MMIMailHasAttachment").'">📎</span>' : '').'</td>';
 	print '<td class="tdoverflowmax300">'.mmimailLinksToHtml($db, (int) $obj->rowid).'</td>';
 	print '<td class="tdoverflowmax200 opacitymedium small">'.dol_escape_htmltag(mmimailLocationLabel($db, (int) $obj->rowid, $user)).'</td>';
-	print '<td class="right opacitymedium small">'.dol_print_size((int) $obj->size_bytes).'</td>';
+	print '<td class="right opacitymedium small">'.mmimailHumanSize((int) $obj->size_bytes).'</td>';
 	print '</tr>';
 }
 if ($nb === 0) {
