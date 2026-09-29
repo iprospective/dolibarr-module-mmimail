@@ -150,7 +150,14 @@ class MmimailSync
 		$protocol = new MmimailProtocol(true, $encryption);
 		try {
 			$protocol->connect($account->imap_host, (int) $account->imap_port);
-			$protocol->login($account->imap_login, $account->imap_password);
+			// La librairie retourne false au lieu de lever une exception quand
+			// les identifiants sont refusés : sans ce test, la collecte croirait
+			// être connectée et ne suspendrait jamais le compte.
+			if ($protocol->login($account->imap_login, $account->imap_password) === false) {
+				$this->error = 'Identifiants IMAP refusés par '.$account->imap_host;
+				dol_syslog('MmimailSync::openProtocol '.$this->error, LOG_ERR);
+				return null;
+			}
 		} catch (Exception $e) {
 			$this->error = MmimailConnector::scrubSecret($e->getMessage(), $account->imap_password);
 			dol_syslog('MmimailSync::openProtocol '.$this->error, LOG_ERR);
