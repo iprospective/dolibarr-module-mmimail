@@ -128,7 +128,10 @@ if ($original !== null && $original['html'] !== '') {
 } else {
 	$text = ($original !== null && $original['text'] !== '') ? $original['text'] : (string) $message->body_text;
 	print '<div class="mmimail-body"><pre style="white-space:pre-wrap;font-family:inherit;margin:0">';
-	print dol_escape_htmltag($text);
+	// Troisième paramètre à 1 : sans lui, l'échappement de Dolibarr remplace
+	// les retours à la ligne par des « \n » littéraux et le message devient
+	// illisible.
+	print dol_escape_htmltag($text, 0, 1);
 	print '</pre></div>';
 	if (!empty($message->is_truncated)) {
 		print '<div class="opacitymedium small">'.$langs->trans("MMIMailTruncated").'</div>';

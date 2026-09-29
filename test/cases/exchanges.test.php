@@ -82,6 +82,15 @@ MmimailTestRun::ok(strpos($html, '/x.php?id=1') !== false, 'le lien de consultat
 MmimailTestRun::ok(strpos($html, 'Sent/2024') !== false, 'l\'emplacement est affiché');
 MmimailTestRun::ok(strpos($html, 'Bonjour, voici le devis') !== false, 'l\'extrait est affiché');
 
+// L'échappement de Dolibarr rend les retours à la ligne en « \n » littéraux
+// quand on ne le lui interdit pas : l'aperçu devenait illisible (signalé en
+// recette). Un aperçu tient sur une ligne, sans marqueur parasite.
+$hook->rows = array(array('date' => 1700000000, 'channel' => 'email',
+	'excerpt' => "Bonjour,\n\nJe vous confirme la bonne réception du paiement.\nCordialement", 'subject' => 'Paiement'));
+$html = MmiExchanges::render(MmiExchanges::exchange_rows('societe', 1, $hook));
+MmimailTestRun::ok(strpos($html, '\n') === false, 'aucun « \n » littéral dans l\'aperçu');
+MmimailTestRun::ok(strpos($html, 'Bonjour, Je vous confirme') !== false, 'les sauts de ligne deviennent des espaces dans l\'aperçu');
+
 $hook->rows = array(array('date' => 1700000000, 'channel' => 'telex', 'subject' => 'Canal inconnu'));
 $html = MmiExchanges::render(MmiExchanges::exchange_rows('societe', 1, $hook));
 MmimailTestRun::ok(strpos($html, 'telex') !== false, 'un canal inconnu reste affiché plutôt que masqué');

@@ -148,7 +148,12 @@ class MmiExchanges
 			}
 			$out .= ' '.$row['badges'];
 			if ($row['excerpt'] !== '') {
-				$out .= '<br><span class="opacitymedium small">'.dol_escape_htmltag(dol_trunc($row['excerpt'], 120)).'</span>';
+				// Un aperçu tient sur une ligne : on compacte les sauts de ligne
+				// AVANT de tronquer, sinon l'extrait s'arrête sur un blanc. Et on
+				// interdit à l'échappement de rendre les retours à la ligne en
+				// « \n » littéraux (troisième paramètre à 1).
+				$excerpt = trim(preg_replace('/\s+/u', ' ', $row['excerpt']));
+				$out .= '<br><span class="opacitymedium small">'.dol_escape_htmltag(dol_trunc($excerpt, 140), 0, 1).'</span>';
 			}
 			$out .= '</td>';
 			$out .= '<td class="opacitymedium small tdoverflowmax200">'.dol_escape_htmltag($row['location']).'</td>';
