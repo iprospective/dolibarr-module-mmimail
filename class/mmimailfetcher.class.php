@@ -1,0 +1,188 @@
+<?php
+/* Copyright (C) 2026 MMI Mathieu Moulin iProspective <contact@iprospective.fr>
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/**
+ * \file    htdocs/custom/mmimail/class/mmimailfetcher.class.php
+ * \ingroup mmimail
+ * \brief   Relecture d'un message sur le serveur, à la demande (RM3332).
+ *
+ * Rien n'est copié sur le disque de Dolibarr : ni le message original, ni ses
+ * pièces jointes. On va les chercher au moment où l'utilisateur les demande, et
+ * on les lui transmet directement.
+ */
+
+require_once dirname(__FILE__).'/mmimailaccount.class.php';
+require_once dirname(__FILE__).'/mmimailsync.class.php';
+require_once dirname(__FILE__).'/mmimailbodystructure.class.php';
+require_once dirname(__FILE__).'/mmimailparser.class.php';
+
+/**
+ * Lecture à la demande.
+ */
+class MmimailFetcher
+{
+	/** @var DoliDB */
+	public $db;
+	/** @var string */
+	public $error = '';
+
+	/**
+	 * Constructeur
+	 *
+	 * @param DoliDB $db Database handler
+	 */
+	public function __construct(DoliDB $db)
+	{
+		$this->db = $db;
+	}
+
+	/**
+	 * Ouvre une connexion vers la boîte d'un emplacement.
+	 *
+	 * @param  object $location Ligne d'emplacement (fk_account, folder…)
+	 * @return array|null       ['protocol' => …, 'account' => …] ou null
+	 */
+	private function open($location)
+	{
+		$account = new MmimailAccount($this->db);
+		if ($account->fetch((int) $location->fk_account) <= 0) {
+			$this->error = 'Compte de messagerie introuvable';
+			return null;
+		}
+		$sync = new MmimailSync($this->db);
+		$protocol = $sync->openProtocol($account);
+		if ($protocol === null) {
+			$this->error = $sync->error;
+			return null;
+		}
+		if ($protocol->examineFolder($location->folder) === false) {
+			$this->error = 'Dossier inaccessible : '.$location->folder;
+			$protocol->logout();
+			return null;
+		}
+
+		return array('protocol' => $protocol, 'account' => $account, 'sync' => $sync);
+	}
+
+	/**
+	 * Récupère le message original, en HTML si le message en contenait.
+	 *
+	 * @param  object $location Emplacement à lire
+	 * @return array            ['html' => string, 'text' => string, 'attachments' => array, 'ok' => bool]
+	 */
+	public function fetchOriginal($location)
+	{
+		$out = array('html' => '', 'text' => '', 'attachments' => array(), 'ok' => false);
+
+		$conn = $this->open($location);
+		if ($conn === null) {
+			return $out;
+		}
+		$protocol = $conn['protocol'];
+		$sync = $conn['sync'];
+
+		try {
+			$structures = $protocol->fetchItems(array('UID', 'BODYSTRUCTURE'), array((int) $location->uid), null, true);
+		} catch (Exception $e) {
+			$this->error = $e->getMessage();
+			$protocol->logout();
+			return $out;
+		}
+
+		$fields = isset($structures[(int) $location->uid]) ? (array) $structures[(int) $location->uid] : array();
+		$structure = MmimailSync::fieldValue($fields, array('BODYSTRUCTURE'));
+		if (!is_array($structure)) {
+			// Le message n'est plus à cet endroit : la réconciliation (RM3330)
+			// le retrouvera ; ici on le dit, on n'invente pas.
+			$this->error = 'Message introuvable à son emplacement enregistré';
+			$protocol->logout();
+			return $out;
+		}
+
+		$parts = MmimailBodystructure::flatten($structure);
+		$parser = new MmimailParser();
+
+		foreach ($parts as $part) {
+			if ($part['type'] !== 'text' || $part['disposition'] === 'attachment') {
+				continue;
+			}
+			$raw = $sync->fetchPart($protocol, (int) $location->uid, $part['part_id']);
+			$decoded = MmimailBodystructure::decodePart($raw, $part['encoding']);
+			$charset = isset($part['params']['charset']) ? $part['params']['charset'] : '';
+			$decoded = MmimailParser::toUtf8($decoded, $charset);
+			if ($part['subtype'] === 'html' && $out['html'] === '') {
+				$out['html'] = $decoded;
+			} elseif ($part['subtype'] !== 'html' && $out['text'] === '') {
+				$out['text'] = $decoded;
+			}
+		}
+
+		$body = MmimailBodystructure::pickBodyPart($parts);
+		$out['attachments'] = MmimailBodystructure::attachments($parts, $body);
+		$out['ok'] = ($out['html'] !== '' || $out['text'] !== '');
+
+		$protocol->logout();
+
+		return $out;
+	}
+
+	/**
+	 * Transmet une pièce jointe au navigateur, sans passer par le disque.
+	 *
+	 * @param  object $location Emplacement
+	 * @param  string $partId   Numéro de partie
+	 * @param  string $filename Nom proposé au téléchargement
+	 * @param  string $mimetype Type du fichier
+	 * @return int              1 si envoyé, -1 sinon (erreur dans $this->error)
+	 */
+	public function streamAttachment($location, $partId, $filename, $mimetype)
+	{
+		$conn = $this->open($location);
+		if ($conn === null) {
+			return -1;
+		}
+		$protocol = $conn['protocol'];
+		$sync = $conn['sync'];
+
+		try {
+			$structures = $protocol->fetchItems(array('UID', 'BODYSTRUCTURE'), array((int) $location->uid), null, true);
+		} catch (Exception $e) {
+			$this->error = $e->getMessage();
+			$protocol->logout();
+			return -1;
+		}
+		$fields = isset($structures[(int) $location->uid]) ? (array) $structures[(int) $location->uid] : array();
+		$structure = MmimailSync::fieldValue($fields, array('BODYSTRUCTURE'));
+		$encoding = '';
+		if (is_array($structure)) {
+			foreach (MmimailBodystructure::flatten($structure) as $part) {
+				if ($part['part_id'] === $partId) {
+					$encoding = $part['encoding'];
+					break;
+				}
+			}
+		}
+
+		$raw = $sync->fetchPart($protocol, (int) $location->uid, $partId);
+		$protocol->logout();
+
+		if ($raw === '') {
+			$this->error = 'Pièce jointe introuvable sur le serveur';
+			return -1;
+		}
+		$content = MmimailBodystructure::decodePart($raw, $encoding);
+
+		// Le type est repris tel quel du message : on force le téléchargement
+		// plutôt que l'affichage, pour ne pas exécuter un contenu piégé.
+		$safeName = dol_sanitizeFileName($filename !== '' ? $filename : 'piece-jointe');
+		top_httphead($mimetype !== '' ? $mimetype : 'application/octet-stream');
+		header('Content-Disposition: attachment; filename="'.$safeName.'"');
+		header('Content-Length: '.strlen($content));
+		header('X-Content-Type-Options: nosniff');
+		echo $content;
+
+		return 1;
+	}
+}
