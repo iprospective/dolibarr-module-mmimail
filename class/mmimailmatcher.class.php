@@ -363,6 +363,199 @@ class MmimailMatcher
 		return $total;
 	}
 
+	// ------------------------------------------------------------------
+	// Étage 3 : message ↔ documents (devis, commandes, factures)
+	// ------------------------------------------------------------------
+
+	/**
+	 * Correspondance entre les types d'élément de l'agenda Dolibarr et les
+	 * nôtres. Ce qui n'est pas dans cette table n'est pas rattaché : mieux vaut
+	 * pas de lien qu'un lien vers un objet qu'on ne saura pas afficher.
+	 *
+	 * @return array elementtype de l'agenda => notre element_type
+	 */
+	public static function objectTypeMap()
+	{
+		return array(
+			'propal'         => 'propal',
+			'order'          => 'commande',
+			'commande'       => 'commande',
+			'invoice'        => 'facture',
+			'facture'        => 'facture',
+			'order_supplier' => 'order_supplier',
+			'shipping'       => 'shipping',
+			'project'        => 'projet',
+			'ticket'         => 'ticket',
+		);
+	}
+
+	/**
+	 * Rattache les messages aux documents en s'appuyant sur les emails DÉJÀ
+	 * envoyés depuis Dolibarr : l'agenda sait à quel devis ou à quelle facture
+	 * ils se rapportaient. C'est la source la plus sûre — aucune devinette.
+	 *
+	 * @param  int $sinceTimestamp Ne traiter que les messages postérieurs (0 = tous)
+	 * @return int                 Nombre de rattachements posés, ou -1 si erreur
+	 */
+	public function matchByActioncomm($sinceTimestamp = 0)
+	{
+		$now = "'".$this->db->idate(dol_now())."'";
+		$total = 0;
+
+		foreach (self::objectTypeMap() as $dolibarrType => $ourType) {
+			$sql = "INSERT INTO ".MAIN_DB_PREFIX."mmimail_message_link (fk_message, element_type, fk_element, matched_by, date_creation)";
+			$sql .= " SELECT DISTINCT m.rowid, '".$this->db->escape($ourType)."', ac.fk_element, 'actioncomm', ".$now;
+			$sql .= " FROM ".MAIN_DB_PREFIX."mmimail_message m";
+			$sql .= " INNER JOIN ".MAIN_DB_PREFIX."actioncomm ac ON ac.email_msgid = m.message_id";
+			$sql .= " WHERE ac.elementtype = '".$this->db->escape($dolibarrType)."'";
+			$sql .= " AND ac.fk_element > 0";
+			if ($sinceTimestamp > 0) {
+				$sql .= " AND m.date_msg >= '".$this->db->idate($sinceTimestamp)."'";
+			}
+			$sql .= " AND NOT EXISTS (SELECT 1 FROM ".MAIN_DB_PREFIX."mmimail_message_link ml";
+			$sql .= "   WHERE ml.fk_message = m.rowid AND ml.element_type = '".$this->db->escape($ourType)."'";
+			$sql .= "   AND ml.fk_element = ac.fk_element)";
+			$res = $this->db->query($sql);
+			if (!$res) {
+				$this->error = $this->db->lasterror();
+				return -1;
+			}
+			$total += $this->db->affected_rows($res);
+		}
+
+		// Le lien inverse : le message sait de quel événement d'agenda il vient.
+		// C'est lui qui évitera d'afficher deux fois le même envoi sur la fiche.
+		$sql = "UPDATE ".MAIN_DB_PREFIX."mmimail_message m";
+		$sql .= " INNER JOIN ".MAIN_DB_PREFIX."actioncomm ac ON ac.email_msgid = m.message_id";
+		$sql .= " SET m.fk_actioncomm = ac.id";
+		$sql .= " WHERE m.fk_actioncomm IS NULL";
+		$this->db->query($sql);
+
+		$this->stats['message_links'] += $total;
+
+		return $total;
+	}
+
+	/**
+	 * Tables où chercher une référence de document, par préfixe de numérotation.
+	 *
+	 * @return array table => notre element_type
+	 */
+	public static function referenceTables()
+	{
+		return array(
+			'propal'              => 'propal',
+			'commande'            => 'commande',
+			'facture'             => 'facture',
+			'commande_fournisseur' => 'order_supplier',
+		);
+	}
+
+	/**
+	 * Rattache les messages aux documents dont la RÉFÉRENCE apparaît dans leur
+	 * sujet ou dans le nom d'une pièce jointe — le cas des réponses du client,
+	 * qui ne passent pas par Dolibarr mais gardent « Re: Devis PR2408-025911 ».
+	 *
+	 * Les références provisoires (PROV…) sont ignorées : elles changent à la
+	 * validation et ne désignent rien de stable.
+	 *
+	 * @param  int $limit Nombre maximal de messages examinés (0 = tous)
+	 * @return int        Nombre de rattachements posés, ou -1 si erreur
+	 */
+	public function matchByReference($limit = 0)
+	{
+		// Motif commun aux numérotations du parc : deux lettres, l'année et le
+		// mois, un tiret, un compteur (PR2408-025911, CO2506-008697, FA2604-000007).
+		$pattern = '[A-Z]{2}[0-9]{4}-[0-9]{3,}';
+
+		$sql = "SELECT m.rowid, m.subject, GROUP_CONCAT(att.filename SEPARATOR ' ') as filenames";
+		$sql .= " FROM ".MAIN_DB_PREFIX."mmimail_message m";
+		$sql .= " LEFT JOIN ".MAIN_DB_PREFIX."mmimail_attachment att ON att.fk_message = m.rowid";
+		$sql .= " WHERE m.subject REGEXP '".$this->db->escape($pattern)."'";
+		$sql .= " OR att.filename REGEXP '".$this->db->escape($pattern)."'";
+		$sql .= " GROUP BY m.rowid";
+		if ($limit > 0) {
+			$sql .= $this->db->plimit($limit, 0);
+		}
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			$this->error = $this->db->lasterror();
+			return -1;
+		}
+
+		$found = array(); // ref => [message ids]
+		while ($obj = $this->db->fetch_object($resql)) {
+			$haystack = (string) $obj->subject.' '.(string) $obj->filenames;
+			if (!preg_match_all('/\b('.$pattern.')\b/', dol_strtoupper($haystack), $matches)) {
+				continue;
+			}
+			foreach (array_unique($matches[1]) as $ref) {
+				if (strpos($ref, 'PROV') === 0) {
+					continue;
+				}
+				$found[$ref][] = (int) $obj->rowid;
+			}
+		}
+		if (empty($found)) {
+			return 0;
+		}
+
+		// Résolution des références en une requête par table, plutôt qu'une par
+		// référence : il peut y en avoir des dizaines de milliers.
+		$quoted = array();
+		foreach (array_keys($found) as $ref) {
+			$quoted[] = "'".$this->db->escape($ref)."'";
+		}
+		$inRefs = implode(',', $quoted);
+
+		$resolved = array(); // ref => [element_type, fk_element]
+		foreach (self::referenceTables() as $table => $elementType) {
+			$sql = "SELECT rowid, ref FROM ".MAIN_DB_PREFIX.$table." WHERE ref IN (".$inRefs.")";
+			$res = $this->db->query($sql);
+			if (!$res) {
+				$this->error = $this->db->lasterror();
+				return -1;
+			}
+			while ($obj = $this->db->fetch_object($res)) {
+				$ref = dol_strtoupper($obj->ref);
+				// Une référence qui existerait dans deux tables serait ambiguë :
+				// on garde la première et on ne devine pas.
+				if (!isset($resolved[$ref])) {
+					$resolved[$ref] = array($elementType, (int) $obj->rowid);
+				}
+			}
+		}
+
+		$now = "'".$this->db->idate(dol_now())."'";
+		$total = 0;
+		$values = array();
+		foreach ($found as $ref => $messageIds) {
+			if (!isset($resolved[$ref])) {
+				continue; // référence citée mais inconnue en base : on ne rattache rien
+			}
+			list($elementType, $fkElement) = $resolved[$ref];
+			foreach (array_unique($messageIds) as $messageId) {
+				$values[] = "(".(int) $messageId.", '".$this->db->escape($elementType)."', ".(int) $fkElement.", 'ref', ".$now.")";
+			}
+		}
+
+		foreach (array_chunk($values, 500) as $chunk) {
+			$sql = "INSERT IGNORE INTO ".MAIN_DB_PREFIX."mmimail_message_link";
+			$sql .= " (fk_message, element_type, fk_element, matched_by, date_creation) VALUES ";
+			$sql .= implode(', ', $chunk);
+			$res = $this->db->query($sql);
+			if (!$res) {
+				$this->error = $this->db->lasterror();
+				return -1;
+			}
+			$total += $this->db->affected_rows($res);
+		}
+		$this->stats['message_links'] += $total;
+
+		return $total;
+	}
+
 	/**
 	 * Retire les rattachements automatiques d'une fiche (les liens manuels
 	 * restent).

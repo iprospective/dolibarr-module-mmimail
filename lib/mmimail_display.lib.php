@@ -111,6 +111,9 @@ function mmimailElementLink($db, $element_type, $fk_element)
 		'propal'    => array('/comm/propal/class/propal.class.php', 'Propal'),
 		'commande'  => array('/commande/class/commande.class.php', 'Commande'),
 		'facture'   => array('/compta/facture/class/facture.class.php', 'Facture'),
+		'order_supplier' => array('/fourn/class/fournisseur.commande.class.php', 'CommandeFournisseur'),
+		'shipping'  => array('/expedition/class/expedition.class.php', 'Expedition'),
+		'ticket'    => array('/ticket/class/ticket.class.php', 'Ticket'),
 	);
 	if (!isset($classes[$element_type])) {
 		return '';
