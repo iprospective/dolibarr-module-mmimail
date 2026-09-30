@@ -1,0 +1,16 @@
+Message-ID: <html-002@exemple-interne.fr>
+Date: Wed, 13 Mar 2026 09:00:00 +0100
+From: newsletter@fournisseur.example
+To: bruno@exemple-interne.fr
+Subject: Nos promotions du mois
+List-Unsubscribe: <mailto:stop@fournisseur.example>
+Precedence: bulk
+Content-Type: text/html; charset="utf-8"
+
+<html><head><style>p{color:red}</style></head><body>
+<p>Bonjour,</p>
+<p>D&eacute;couvrez nos <b>promotions</b> :</p>
+<ul><li>Pompes -20%</li><li>Filtres -15%</li></ul>
+<p><a href="https://fournisseur.example/promo">Voir le catalogue</a></p>
+<script>alert('x')</script>
+</body></html>

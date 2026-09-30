@@ -1,0 +1,32 @@
+Message-ID: <multi-006@exemple-interne.fr>
+Date: Wed, 20 Mar 2026 10:00:00 +0100
+From: bruno@exemple-interne.fr
+To: jean.dupont@client-exemple.fr
+Subject: Devis DE2603-0042 et plan
+Content-Type: multipart/mixed; boundary="frontier"
+
+--frontier
+Content-Type: multipart/alternative; boundary="inner"
+
+--inner
+Content-Type: text/plain; charset="utf-8"
+
+Bonjour, voici le devis et le plan du bassin.
+
+--inner
+Content-Type: text/html; charset="utf-8"
+
+<p>Bonjour, voici le <b>devis</b> et le plan du bassin.</p>
+
+--inner--
+--frontier
+Content-Type: application/pdf; name="DE2603-0042.pdf"
+Content-Disposition: attachment; filename="DE2603-0042.pdf"
+
+JVBERi0xLjQK
+--frontier
+Content-Type: image/png; name="plan.png"
+Content-Disposition: attachment; filename="plan.png"
+
+iVBORw0KGgo=
+--frontier--
