@@ -89,11 +89,18 @@ class modMMIMail extends DolibarrModules
 			6 => array('MMIMAIL_RECONCILE_BATCH', 'chaine', '500', 'Nombre d emplacements verifies par passage de la reconciliation', 0, 'current', 1),
 		);
 
-		// Onglets « Emails » sur les fiches où l'on suit une relation.
+		// Onglets « Échanges », un par objet qui porte une relation (RM3377).
+		// La liste n'est PAS écrite ici : elle est lue dans la table du socle,
+		// celle-là même que la page utilise pour charger la fiche et vérifier les
+		// droits. Deux listes à tenir d'accord auraient divergé au premier ajout,
+		// et l'écart ne se voit pas — un onglet manquant ne fait pas d'erreur.
+		require_once dirname(dirname(__FILE__)).'/../class/mmiexchanges.class.php';
 		$this->tabs = array();
-		$this->tabs[] = array('data' => 'thirdparty:+mmimail:MMIExchangeTabTitle:mmimail@mmimail:$user->rights->mmimail->message->read:/mmimail/exchanges.php?objecttype=societe&id=__ID__');
-		$this->tabs[] = array('data' => 'contact:+mmimail:MMIExchangeTabTitle:mmimail@mmimail:$user->rights->mmimail->message->read:/mmimail/exchanges.php?objecttype=socpeople&id=__ID__');
-		$this->tabs[] = array('data' => 'project:+mmimail:MMIExchangeTabTitle:mmimail@mmimail:$user->rights->mmimail->message->read:/mmimail/exchanges.php?objecttype=projet&id=__ID__');
+		foreach (MmiExchanges::objectTypes() as $element => $def) {
+			$this->tabs[] = array('data' => $def['tab'].':+mmimail:MMIExchangeTabTitle:mmimail@mmimail'
+				.':$user->rights->mmimail->message->read'
+				.':/mmimail/exchanges.php?objecttype='.$element.'&id=__ID__');
+		}
 		$this->dictionaries = array();
 		$this->boxes = array();
 
