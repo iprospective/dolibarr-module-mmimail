@@ -25,7 +25,7 @@
  * PHP `imap` n'est volontairement pas utilisée : elle est retirée de PHP 8.4.
  */
 
-use Webklex\PHPIMAP\ClientManager;
+require_once dirname(__FILE__).'/mmimailprotocol.class.php';
 
 /**
  * Connecteur IMAP/SMTP d'un compte de messagerie.
@@ -38,8 +38,8 @@ class MmimailConnector
 	public $account;
 	/** @var string Dernier message d'erreur (jamais le mot de passe) */
 	public $error = '';
-	/** @var \Webklex\PHPIMAP\Client|null */
-	private $client = null;
+	/** @var MmimailProtocol|null */
+	private $protocol = null;
 
 	/**
 	 * Constructeur
@@ -51,7 +51,6 @@ class MmimailConnector
 	{
 		$this->db = $db;
 		$this->account = $account;
-		require_once DOL_DOCUMENT_ROOT.'/includes/webklex/php-imap/vendor/autoload.php';
 	}
 
 	/**
@@ -61,32 +60,32 @@ class MmimailConnector
 	 */
 	public function connect()
 	{
-		if ($this->client !== null) {
+		if ($this->protocol !== null) {
 			return 1;
 		}
 
-		$cm = new ClientManager();
-		$this->client = $cm->make(array(
-			'host'           => $this->account->imap_host,
-			'port'           => (int) $this->account->imap_port,
-			'encryption'     => ($this->account->imap_encryption && $this->account->imap_encryption != 'notls') ? $this->account->imap_encryption : false,
-			'validate_cert'  => true,
-			'protocol'       => 'imap',
-			'username'       => $this->account->imap_login,
-			'password'       => $this->account->imap_password,
-			'authentication' => 'login',
-		));
-
+		$encryption = ($this->account->imap_encryption && $this->account->imap_encryption != 'notls')
+			? $this->account->imap_encryption : false;
+		$protocol = new MmimailProtocol(true, $encryption);
 		try {
-			$this->client->connect();
+			$protocol->connect($this->account->imap_host, (int) $this->account->imap_port);
+			// Selon les versions, la librairie LÈVE une exception ou retourne
+			// false sur identifiants refusés. Sans ce test, un mot de passe
+			// faux passerait pour une connexion réussie — et le compte ne
+			// serait jamais suspendu (constaté en réel).
+			if ($protocol->login($this->account->imap_login, $this->account->imap_password) === false) {
+				$this->error = 'Identifiants IMAP refusés par '.$this->account->imap_host;
+				dol_syslog('MmimailConnector::connect '.$this->error, LOG_ERR);
+				return -1;
+			}
 		} catch (Exception $e) {
 			// Le message de la librairie peut contenir la commande envoyée :
 			// on ne le recopie qu'après avoir retiré le mot de passe.
 			$this->error = self::scrubSecret($e->getMessage(), $this->account->imap_password);
-			$this->client = null;
 			dol_syslog('MmimailConnector::connect '.$this->error, LOG_ERR);
 			return -1;
 		}
+		$this->protocol = $protocol;
 
 		return 1;
 	}
@@ -98,24 +97,24 @@ class MmimailConnector
 	 */
 	public function disconnect()
 	{
-		if ($this->client !== null) {
+		if ($this->protocol !== null) {
 			try {
-				$this->client->disconnect();
+				$this->protocol->logout();
 			} catch (Exception $e) {
 				dol_syslog('MmimailConnector::disconnect '.$e->getMessage(), LOG_WARNING);
 			}
-			$this->client = null;
+			$this->protocol = null;
 		}
 	}
 
 	/**
-	 * Client Webklex connecté, pour les lots suivants (collecte, actions).
+	 * Connexion protocolaire, pour la collecte et les actions.
 	 *
-	 * @return \Webklex\PHPIMAP\Client|null
+	 * @return MmimailProtocol|null
 	 */
-	public function getClient()
+	public function getProtocol()
 	{
-		return $this->client;
+		return $this->protocol;
 	}
 
 	/**
@@ -131,12 +130,20 @@ class MmimailConnector
 
 		$res = array();
 		try {
-			foreach ($this->client->getFolders(false) as $folder) {
-				$res[$folder->path] = array(
-					'path'      => $folder->path,
-					'name'      => $folder->name,
-					'delimiter' => $folder->delimiter,
-					'special'   => self::guessSpecialUse($folder),
+			// On passe par le protocole et non par l'objet Folder de la
+			// librairie : celui-ci ne retient que cinq attributs et JETTE les
+			// marqueurs SPECIAL-USE (\Sent, \Drafts, \Trash, \Junk), qui sont
+			// précisément ce qu'on cherche.
+			foreach ($this->protocol->folders('', '*') as $path => $info) {
+				$flags = isset($info['flags']) ? (array) $info['flags'] : array();
+				$delimiter = isset($info['delimiter']) ? $info['delimiter'] : '';
+				$res[$path] = array(
+					'path'      => $path,
+					'name'      => ($delimiter !== '' ? basename(str_replace($delimiter, '/', $path)) : $path),
+					'delimiter' => $delimiter,
+					'flags'     => $flags,
+					'selectable' => !in_array('\\Noselect', $flags, true) && !in_array('\\NoSelect', $flags, true),
+					'special'   => self::guessSpecialUse($flags),
 				);
 			}
 		} catch (Exception $e) {
@@ -153,20 +160,14 @@ class MmimailConnector
 	 * et « INBOX.Sent » désignent la même chose selon les serveurs, et une
 	 * heuristique sur le nom finit toujours par se tromper de dossier.
 	 *
-	 * @param  object $folder Dossier Webklex
-	 * @return string         sent | drafts | trash | junk | archive | ''
+	 * @param  array $flags Drapeaux du dossier, tels qu'annoncés par LIST
+	 * @return string       sent | drafts | trash | junk | archive | ''
 	 */
-	public static function guessSpecialUse($folder)
+	public static function guessSpecialUse($flags)
 	{
-		$flags = array();
-		if (isset($folder->flags) && is_array($folder->flags)) {
-			$flags = $folder->flags;
-		} elseif (isset($folder->attributes) && is_array($folder->attributes)) {
-			$flags = $folder->attributes;
-		}
 		$map = array('\\sent' => 'sent', '\\drafts' => 'drafts', '\\trash' => 'trash',
 			'\\junk' => 'junk', '\\archive' => 'archive');
-		foreach ($flags as $flag) {
+		foreach ((array) $flags as $flag) {
 			$key = dol_strtolower((string) $flag);
 			if (isset($map[$key])) {
 				return $map[$key];

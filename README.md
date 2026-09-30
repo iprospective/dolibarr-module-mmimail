@@ -17,9 +17,9 @@ Chantier et cahier des charges : ticket Redmine **RM3217** (pisceen/dolibarr).
 | Lot | Ticket | État |
 |---|---|---|
 | Pilote : mesure du fonds et accès IMAP | RM3324 | à faire |
-| Socle : tables, comptes IMAP/SMTP, interrupteur de synchro | RM3325 | en cours |
-| Synchronisation IMAP incrémentale | RM3326 | à faire |
-| Extraction du texte | RM3327 | à faire |
+| Socle : tables, comptes IMAP/SMTP, interrupteur de synchro | RM3325 | en revue |
+| Synchronisation IMAP incrémentale | RM3326 | en cours |
+| Extraction du texte | RM3327 | en revue (MR !1) |
 | Adresses et rattachement aux fiches | RM3328 | à faire |
 | Rattachement aux objets (devis, commande, facture) | RM3329 | à faire |
 | Réconciliation des emplacements | RM3330 | à faire |
@@ -44,3 +44,19 @@ Chantier et cahier des charges : ticket Redmine **RM3217** (pisceen/dolibarr).
 ## Licence
 
 GPL-3.0-or-later
+
+## Tests
+
+```bash
+php8.3 test/run-tests.php          # campagne complète, sans serveur
+```
+
+Vérification sur un vrai serveur (lecture seule, ne modifie aucun message) :
+
+```bash
+MMIMAIL_IMAP_PASSWORD=… php8.3 test/live/collect-sample.php \
+    --host=mail.example.com --login=user@example.com --folder="INBOX/2023" --limit=10
+```
+
+Le mot de passe passe par l'environnement, jamais en argument : il resterait
+sinon dans l'historique du shell et dans la liste des processus.

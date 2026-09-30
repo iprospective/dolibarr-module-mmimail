@@ -1,0 +1,269 @@
+<?php
+/* Copyright (C) 2026 MMI Mathieu Moulin iProspective <contact@iprospective.fr>
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/**
+ * \file    htdocs/custom/mmimail/class/mmimailmessage.class.php
+ * \ingroup mmimail
+ * \brief   Enregistrement d'un message collecté et de ses emplacements (RM3326).
+ */
+
+require_once dirname(__FILE__).'/mmimailaddress.class.php';
+
+/**
+ * Message indexé.
+ */
+class MmimailMessage
+{
+	/** @var DoliDB */
+	public $db;
+	/** @var string */
+	public $error = '';
+
+	/**
+	 * Constructeur
+	 *
+	 * @param DoliDB $db Database handler
+	 */
+	public function __construct(DoliDB $db)
+	{
+		$this->db = $db;
+	}
+
+	/**
+	 * Clé de repli quand le message ne porte pas de Message-ID : quelques
+	 * clients n'en mettent pas, et deux messages différents ne doivent pas se
+	 * confondre pour autant.
+	 *
+	 * @param  string $from    Adresse d'expéditeur
+	 * @param  int    $date    Date du message
+	 * @param  string $subject Sujet
+	 * @return string          Identifiant de repli
+	 */
+	public static function fallbackMessageId($from, $date, $subject)
+	{
+		return 'mmimail-'.sha1($from.'|'.(int) $date.'|'.$subject).'@local';
+	}
+
+	/**
+	 * Enregistre un message et son emplacement.
+	 *
+	 * Le même message peut arriver par plusieurs boîtes : il n'est stocké
+	 * qu'UNE fois, avec autant d'emplacements que de boîtes où on le trouve.
+	 *
+	 * @param  array $data    Données produites par la collecte : headers,
+	 *                        body(text/truncated), attachments[], direction, size
+	 * @param  array $location fk_account, folder, uidvalidity, uid, flags[]
+	 * @return int            rowid du message (> 0), ou -1 si erreur
+	 */
+	public function store($data, $location)
+	{
+		$headers = $data['headers'];
+		$messageid = $headers['message_id'];
+		if ($messageid === '') {
+			$messageid = self::fallbackMessageId($headers['from'], $headers['date'], $headers['subject']);
+		}
+
+		$this->db->begin();
+
+		$id = $this->fetchIdByMessageId($messageid);
+		if ($id < 0) {
+			$this->db->rollback();
+			return -1;
+		}
+
+		if ($id === 0) {
+			$id = $this->insertMessage($messageid, $headers, $data);
+			if ($id <= 0) {
+				$this->db->rollback();
+				return -1;
+			}
+		}
+
+		if ($this->upsertLocation($id, $location) < 0) {
+			$this->db->rollback();
+			return -1;
+		}
+
+		$this->db->commit();
+
+		return $id;
+	}
+
+	/**
+	 * Cherche un message par son Message-ID.
+	 *
+	 * @param  string $messageid Identifiant
+	 * @return int               rowid, 0 si absent, -1 si erreur
+	 */
+	public function fetchIdByMessageId($messageid)
+	{
+		$sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."mmimail_message";
+		$sql .= " WHERE message_id = '".$this->db->escape($messageid)."'";
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			$this->error = $this->db->lasterror();
+			return -1;
+		}
+		$obj = $this->db->fetch_object($resql);
+
+		return $obj ? (int) $obj->rowid : 0;
+	}
+
+	/**
+	 * Insère le message, son corps, ses destinataires et ses pièces jointes.
+	 *
+	 * @param  string $messageid Identifiant du message
+	 * @param  array  $headers   En-têtes analysés
+	 * @param  array  $data      Corps, pièces jointes, sens, taille
+	 * @return int               rowid, ou -1 si erreur
+	 */
+	private function insertMessage($messageid, $headers, $data)
+	{
+		$addressTool = new MmimailAddress($this->db);
+		$senderId = $addressTool->getOrCreate($headers['from'], $headers['from_name']);
+		if ($senderId < 0) {
+			$this->error = $addressTool->error;
+			return -1;
+		}
+
+		$date = $headers['date'] > 0 ? $headers['date'] : (isset($data['internal_date']) ? (int) $data['internal_date'] : dol_now());
+
+		$sql = "INSERT INTO ".MAIN_DB_PREFIX."mmimail_message";
+		$sql .= " (message_id, date_msg, direction, subject, fk_sender_address, in_reply_to, thread_key,";
+		$sql .= " has_attachments, size_bytes, fk_actioncomm, date_creation) VALUES (";
+		$sql .= "'".$this->db->escape($messageid)."'";
+		$sql .= ", '".$this->db->idate($date)."'";
+		$sql .= ", '".$this->db->escape(isset($data['direction']) ? $data['direction'] : 'in')."'";
+		$sql .= ", ".($headers['subject'] === '' ? 'NULL' : "'".$this->db->escape(dol_trunc($headers['subject'], 512, 'right', 'UTF-8', 1))."'");
+		$sql .= ", ".($senderId > 0 ? (int) $senderId : 'NULL');
+		$sql .= ", ".($headers['in_reply_to'] === '' ? 'NULL' : "'".$this->db->escape($headers['in_reply_to'])."'");
+		$sql .= ", ".($headers['thread_key'] === '' ? 'NULL' : "'".$this->db->escape($headers['thread_key'])."'");
+		$sql .= ", ".(empty($data['attachments']) ? 0 : 1);
+		$sql .= ", ".(int) (isset($data['size']) ? $data['size'] : 0);
+		$sql .= ", ".$this->resolveActioncomm($messageid);
+		$sql .= ", '".$this->db->idate(dol_now())."')";
+
+		if (!$this->db->query($sql)) {
+			$this->error = $this->db->lasterror();
+			return -1;
+		}
+		$id = (int) $this->db->last_insert_id(MAIN_DB_PREFIX.'mmimail_message');
+
+		// Corps
+		$body = isset($data['body']) ? $data['body'] : array('text' => '', 'truncated' => false);
+		$sql = "INSERT INTO ".MAIN_DB_PREFIX."mmimail_body (fk_message, body_text, is_truncated) VALUES (";
+		$sql .= (int) $id.", '".$this->db->escape($body['text'])."', ".(!empty($body['truncated']) ? 1 : 0).")";
+		if (!$this->db->query($sql)) {
+			$this->error = $this->db->lasterror();
+			return -1;
+		}
+
+		// Destinataires
+		foreach (array('to' => 'to', 'cc' => 'cc', 'bcc' => 'bcc') as $field => $kind) {
+			foreach ((array) $headers[$field] as $one) {
+				$addressId = $addressTool->getOrCreate($one['email'], $one['name']);
+				if ($addressId <= 0) {
+					continue;
+				}
+				$sql = "INSERT INTO ".MAIN_DB_PREFIX."mmimail_recipient (fk_message, fk_address, kind)";
+				$sql .= " VALUES (".(int) $id.", ".(int) $addressId.", '".$this->db->escape($kind)."')";
+				// Un même correspondant peut figurer deux fois dans l'en-tête :
+				// la clé unique le rejette, ce n'est pas une erreur.
+				$this->db->query($sql);
+			}
+		}
+
+		// Pièces jointes : métadonnées seulement
+		foreach ((array) (isset($data['attachments']) ? $data['attachments'] : array()) as $att) {
+			$sql = "INSERT INTO ".MAIN_DB_PREFIX."mmimail_attachment (fk_message, filename, mimetype, filesize, part_id) VALUES (";
+			$sql .= (int) $id;
+			$sql .= ", '".$this->db->escape($att['filename'])."'";
+			$sql .= ", '".$this->db->escape($att['mimetype'])."'";
+			$sql .= ", ".(int) $att['filesize'];
+			$sql .= ", '".$this->db->escape($att['part_id'])."')";
+			if (!$this->db->query($sql)) {
+				$this->error = $this->db->lasterror();
+				return -1;
+			}
+		}
+
+		return $id;
+	}
+
+	/**
+	 * Relie le message à l'événement Dolibarr qui l'a envoyé, s'il existe.
+	 * Sans cela, un devis envoyé depuis Dolibarr apparaîtrait deux fois sur la
+	 * fiche du tiers : une fois en événement, une fois en email collecté.
+	 *
+	 * @param  string $messageid Identifiant du message
+	 * @return string            Identifiant d'événement, ou 'NULL' pour le SQL
+	 */
+	private function resolveActioncomm($messageid)
+	{
+		$sql = "SELECT id FROM ".MAIN_DB_PREFIX."actioncomm";
+		$sql .= " WHERE email_msgid = '".$this->db->escape($messageid)."'";
+		$sql .= " LIMIT 1";
+		$resql = $this->db->query($sql);
+		if ($resql && ($obj = $this->db->fetch_object($resql))) {
+			return (string) (int) $obj->id;
+		}
+
+		return 'NULL';
+	}
+
+	/**
+	 * Crée ou met à jour l'emplacement d'un message dans une boîte.
+	 *
+	 * @param  int   $fk_message Message
+	 * @param  array $location   fk_account, folder, uidvalidity, uid, flags
+	 * @return int               1 si OK, -1 si erreur
+	 */
+	public function upsertLocation($fk_message, $location)
+	{
+		$flags = isset($location['flags']) ? (array) $location['flags'] : array();
+		$lower = array_map('dol_strtolower', $flags);
+		$seen = in_array('\\seen', $lower, true) ? 1 : 0;
+		$flagged = in_array('\\flagged', $lower, true) ? 1 : 0;
+		$answered = in_array('\\answered', $lower, true) ? 1 : 0;
+		$draft = in_array('\\draft', $lower, true) ? 1 : 0;
+
+		$sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."mmimail_location";
+		$sql .= " WHERE fk_account = ".(int) $location['fk_account'];
+		$sql .= " AND folder = '".$this->db->escape($location['folder'])."'";
+		$sql .= " AND uidvalidity = ".(int) $location['uidvalidity'];
+		$sql .= " AND uid = ".(int) $location['uid'];
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			$this->error = $this->db->lasterror();
+			return -1;
+		}
+
+		$now = "'".$this->db->idate(dol_now())."'";
+		if ($obj = $this->db->fetch_object($resql)) {
+			$sql = "UPDATE ".MAIN_DB_PREFIX."mmimail_location SET state = 'present'";
+			$sql .= ", flag_seen = ".$seen.", flag_flagged = ".$flagged;
+			$sql .= ", flag_answered = ".$answered.", flag_draft = ".$draft;
+			$sql .= ", date_checked = ".$now;
+			$sql .= " WHERE rowid = ".(int) $obj->rowid;
+		} else {
+			$sql = "INSERT INTO ".MAIN_DB_PREFIX."mmimail_location";
+			$sql .= " (fk_message, fk_account, folder, uidvalidity, uid, state, flag_seen, flag_flagged,";
+			$sql .= " flag_answered, flag_draft, modseq, date_checked, date_creation) VALUES (";
+			$sql .= (int) $fk_message.", ".(int) $location['fk_account'];
+			$sql .= ", '".$this->db->escape($location['folder'])."'";
+			$sql .= ", ".(int) $location['uidvalidity'].", ".(int) $location['uid'];
+			$sql .= ", 'present', ".$seen.", ".$flagged.", ".$answered.", ".$draft;
+			$sql .= ", ".(empty($location['modseq']) ? 'NULL' : (int) $location['modseq']);
+			$sql .= ", ".$now.", ".$now.")";
+		}
+
+		if (!$this->db->query($sql)) {
+			$this->error = $this->db->lasterror();
+			return -1;
+		}
+
+		return 1;
+	}
+}
