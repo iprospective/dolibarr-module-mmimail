@@ -54,7 +54,10 @@ class modMMIMail extends DolibarrModules
 
 		$this->module_parts = array(
 			'triggers' => 1,
-			'hooks' => array('data' => array()),
+			// Le module répond au socle des échanges (liste unifiée des
+			// communications), au même titre que les futurs modules SMS et
+			// téléphonie.
+			'hooks' => array('data' => array('mmiexchangestab')),
 		);
 
 		// Répertoire temporaire (pièces jointes en cours de rédaction, RM3335).
@@ -78,7 +81,11 @@ class modMMIMail extends DolibarrModules
 			3 => array('MMIMAIL_FETCH_BATCH', 'chaine', '200', 'Nombre de messages lus par lot lors d une passe', 0, 'current', 1),
 		);
 
+		// Onglets « Emails » sur les fiches où l'on suit une relation.
 		$this->tabs = array();
+		$this->tabs[] = array('data' => 'thirdparty:+mmimail:MMIExchangeTabTitle:mmimail@mmimail:$user->rights->mmimail->message->read:/mmimail/exchanges.php?objecttype=societe&id=__ID__');
+		$this->tabs[] = array('data' => 'contact:+mmimail:MMIExchangeTabTitle:mmimail@mmimail:$user->rights->mmimail->message->read:/mmimail/exchanges.php?objecttype=socpeople&id=__ID__');
+		$this->tabs[] = array('data' => 'project:+mmimail:MMIExchangeTabTitle:mmimail@mmimail:$user->rights->mmimail->message->read:/mmimail/exchanges.php?objecttype=projet&id=__ID__');
 		$this->dictionaries = array();
 		$this->boxes = array();
 
@@ -145,7 +152,52 @@ class modMMIMail extends DolibarrModules
 		$this->rights[$r][5] = 'admin';
 		$r++;
 
+		// Entrée de menu : la liste des emails, accessible sans passer par une fiche.
 		$this->menu = array();
+		$r = 0;
+		$this->menu[$r++] = array(
+			'fk_menu'  => '',
+			'type'     => 'top',
+			'titre'    => 'MMIMailMessages',
+			'prefix'   => img_picto('', $this->picto, 'class="paddingright pictofixedwidth valignmiddle"'),
+			'mainmenu' => 'mmimail',
+			'leftmenu' => '',
+			'url'      => '/mmimail/mmimail_list.php',
+			'langs'    => 'mmimail@mmimail',
+			'position' => 1000 + $r,
+			'enabled'  => '$conf->mmimail->enabled',
+			'perms'    => '$user->rights->mmimail->message->read',
+			'target'   => '',
+			'user'     => 2,
+		);
+		$this->menu[$r++] = array(
+			'fk_menu'  => 'fk_mainmenu=mmimail',
+			'type'     => 'left',
+			'titre'    => 'MMIMailMessages',
+			'mainmenu' => 'mmimail',
+			'leftmenu' => 'mmimail_list',
+			'url'      => '/mmimail/mmimail_list.php',
+			'langs'    => 'mmimail@mmimail',
+			'position' => 1000 + $r,
+			'enabled'  => '$conf->mmimail->enabled',
+			'perms'    => '$user->rights->mmimail->message->read',
+			'target'   => '',
+			'user'     => 2,
+		);
+		$this->menu[$r++] = array(
+			'fk_menu'  => 'fk_mainmenu=mmimail',
+			'type'     => 'left',
+			'titre'    => 'MMIMailAccounts',
+			'mainmenu' => 'mmimail',
+			'leftmenu' => 'mmimail_accounts',
+			'url'      => '/mmimail/admin/setup.php',
+			'langs'    => 'mmimail@mmimail',
+			'position' => 1000 + $r,
+			'enabled'  => '$conf->mmimail->enabled',
+			'perms'    => '$user->rights->mmimail->account->admin',
+			'target'   => '',
+			'user'     => 2,
+		);
 	}
 
 	/**

@@ -17,6 +17,45 @@ require_once $root.'/class/mmimailaddress.class.php';
 require_once $root.'/class/mmimailmessage.class.php';
 require_once $root.'/class/mmimailsync.class.php';
 
+MmimailTestRun::group('Analyse d\'une structure MIME brute');
+
+// Structure réellement renvoyée par Dovecot pour un message « texte + PDF ».
+// L'analyseur de la librairie IMAP la rendait à plat : le PDF finissait
+// enregistré en text/plain et le corps disparaissait. On l'analyse nous-mêmes.
+$rawStructure = '(("text" "plain" ("charset" "UTF-8" "format" "flowed") NIL NIL "8bit" 3365 66 NIL NIL NIL NIL)'
+	.'("application" "pdf" ("name" "RIB SOCIETE.pdf") NIL NIL "base64" 16474 NIL '
+	.'("attachment" ("filename" "RIB SOCIETE.pdf" "size" "12039")) NIL NIL) "mixed" ("boundary" "----=_Part_1") NIL NIL NIL)';
+
+$parsed = MmimailBodystructure::parseRaw($rawStructure);
+$parts = MmimailBodystructure::flatten($parsed);
+MmimailTestRun::same(2, count($parts), 'les deux parties sont distinguees');
+MmimailTestRun::same('text', $parts[0]['type'], 'la premiere partie est le texte');
+MmimailTestRun::same('application', $parts[1]['type'], 'la seconde est la piece jointe');
+MmimailTestRun::same('pdf', $parts[1]['subtype'], 'son sous-type est correct, et non plain');
+MmimailTestRun::same('RIB SOCIETE.pdf', $parts[1]['filename'], 'son nom de fichier est lu');
+MmimailTestRun::same('attachment', $parts[1]['disposition'], 'elle est marquee comme piece jointe');
+MmimailTestRun::same('base64', $parts[1]['encoding'], 'son encodage est lu');
+
+$body = MmimailBodystructure::pickBodyPart($parts);
+MmimailTestRun::same('1', $body['part_id'], 'le corps est la partie texte, pas le PDF');
+$att = MmimailBodystructure::attachments($parts, $body);
+MmimailTestRun::same(1, count($att), 'une seule piece jointe');
+MmimailTestRun::same('application/pdf', $att[0]['mimetype'], 'le type transmis au telechargement est celui du PDF');
+MmimailTestRun::same('2', $att[0]['part_id'], 'et il pointe la bonne partie du message');
+
+$withParen = '(("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 10 1 NIL NIL NIL NIL)'
+	.'("application" "pdf" ("name" "Devis (copie).pdf") NIL NIL "base64" 100 NIL '
+	.'("attachment" ("filename" "Devis (copie).pdf")) NIL NIL) "mixed" ("boundary" "x") NIL NIL NIL)';
+$parts = MmimailBodystructure::flatten(MmimailBodystructure::parseRaw($withParen));
+MmimailTestRun::same('Devis (copie).pdf', $parts[1]['filename'], 'une parenthese dans un nom de fichier ne casse pas l analyse');
+MmimailTestRun::same(2, count($parts), 'et la structure reste correcte');
+
+MmimailTestRun::same(array(), MmimailBodystructure::parseRaw('pas une structure'), 'une structure illisible ne fait pas echouer la collecte');
+MmimailTestRun::same(array(), MmimailBodystructure::parseRaw(''), 'une structure vide non plus');
+
+MmimailTestRun::same('(("a" "b"))', MmimailProtocol::extractBalanced('(("a" "b")) reste'), 'la liste equilibree est extraite');
+MmimailTestRun::same('("x)y")', MmimailProtocol::extractBalanced('("x)y") suite'), 'une parenthese entre guillemets ne ferme pas la liste');
+
 MmimailTestRun::group('Structure MIME — message simple');
 
 // text/plain seul : une seule partie, numérotée 1.
