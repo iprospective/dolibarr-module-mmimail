@@ -88,6 +88,34 @@ MmimailTestRun::same('', trim($html), 'un message sans rattachement n\'affiche r
 MmimailTestRun::ok(strpos(mmimailDirectionBadge('out'), 'badge') !== false, 'la pastille de sens est rendue');
 MmimailTestRun::ok(mmimailElementLink($db, 'inconnu', 1) === '', 'un type d\'élément inconnu ne casse pas l\'affichage');
 
+MmimailTestRun::group('Ordre et filtrage des rattachements');
+
+// Un message rattaché à un document, un tiers, un contact et un utilisateur.
+$now = "'".$db->idate(dol_now())."'";
+foreach (array(array('user', 42), array('socpeople', 43), array('societe', 44), array('propal', 45)) as $pair) {
+	$db->query("INSERT INTO ".MAIN_DB_PREFIX."mmimail_message_link (fk_message, element_type, fk_element, matched_by, date_creation)"
+		." VALUES (".(int) $msgId.", '".$pair[0]."', ".$pair[1].", 'ref', ".$now.")");
+}
+
+$links = mmimailLinksOf($db, $msgId);
+$types = array();
+foreach ($links as $one) {
+	$types[] = $one['element_type'];
+}
+MmimailTestRun::ok(!in_array('user', $types, true), 'les liens vers un utilisateur interne ne sont pas affichés : ils sont sur presque tous les messages');
+MmimailTestRun::same('propal', $types[0], 'le document passe en premier — c\'est lui qui apprend quelque chose');
+MmimailTestRun::same('societe', $types[1], 'puis le tiers');
+MmimailTestRun::same('socpeople', $types[2], 'puis le contact');
+
+$docs = mmimailLinksOf($db, $msgId, 'documents');
+MmimailTestRun::same(1, count($docs), 'le filtre « documents » ne rend que les documents');
+$fiches = mmimailLinksOf($db, $msgId, 'fiches');
+MmimailTestRun::same(2, count($fiches), 'le filtre « fiches » ne rend que tiers et contacts');
+MmimailTestRun::ok(in_array('propal', mmimailDocumentTypes(), true), 'les devis comptent comme documents');
+MmimailTestRun::ok(!in_array('societe', mmimailDocumentTypes(), true), 'un tiers n\'est pas un document');
+
+$db->query("DELETE FROM ".MAIN_DB_PREFIX."mmimail_message_link WHERE fk_message = ".(int) $msgId);
+
 MmimailTestRun::group('Tailles lisibles');
 
 MmimailTestRun::same('512 o', mmimailHumanSize(512), 'les petites tailles restent en octets');

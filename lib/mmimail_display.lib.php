@@ -63,26 +63,20 @@ function mmimailListSql($db, User $user, $filters = array())
  * @param  int    $max        Nombre maximal de liens affichés
  * @return string             Code HTML
  */
-function mmimailLinksToHtml($db, $fk_message, $max = 4)
+function mmimailLinksToHtml($db, $fk_message, $max = 4, $only = '')
 {
-	$sql = "SELECT element_type, fk_element, matched_by FROM ".MAIN_DB_PREFIX."mmimail_message_link";
-	$sql .= " WHERE fk_message = ".(int) $fk_message;
-	$sql .= " ORDER BY CASE element_type WHEN 'societe' THEN 0 WHEN 'socpeople' THEN 1 ELSE 2 END";
-	$resql = $db->query($sql);
-	if (!$resql) {
-		return '';
-	}
+	$links = mmimailLinksOf($db, $fk_message, $only);
 
 	$out = array();
 	$more = 0;
-	while ($obj = $db->fetch_object($resql)) {
+	foreach ($links as $one) {
 		if (count($out) >= $max) {
 			$more++;
 			continue;
 		}
-		$link = mmimailElementLink($db, $obj->element_type, (int) $obj->fk_element);
-		if ($link !== '') {
-			$out[] = $link;
+		$html = mmimailElementLink($db, $one['element_type'], (int) $one['fk_element']);
+		if ($html !== '') {
+			$out[] = $html;
 		}
 	}
 	$html = implode(' ', $out);
@@ -91,6 +85,65 @@ function mmimailLinksToHtml($db, $fk_message, $max = 4)
 	}
 
 	return $html;
+}
+
+/**
+ * Types d'éléments considérés comme des DOCUMENTS (par opposition aux fiches).
+ *
+ * @return string[]
+ */
+function mmimailDocumentTypes()
+{
+	return array('propal', 'commande', 'facture', 'order_supplier', 'shipping', 'ticket', 'projet');
+}
+
+/**
+ * Rattachements d'un message, triés pour l'affichage.
+ *
+ * Les documents passent AVANT les fiches : sur une liste d'échanges, savoir
+ * qu'un email parle du devis PR2408-025911 apprend davantage que de revoir le
+ * nom du client, déjà présent dans la colonne du correspondant.
+ *
+ * Les liens vers un utilisateur interne sont écartés de l'affichage : ils sont
+ * présents sur presque tous les messages (le commercial est destinataire) et
+ * n'apprennent rien. Ils restent en base, où ils servent aux filtres.
+ *
+ * @param  DoliDB $db         Base
+ * @param  int    $fk_message Message
+ * @param  string $only       '' | 'documents' | 'fiches'
+ * @return array              Lignes [element_type, fk_element, matched_by]
+ */
+function mmimailLinksOf($db, $fk_message, $only = '')
+{
+	$documents = mmimailDocumentTypes();
+
+	$sql = "SELECT element_type, fk_element, matched_by FROM ".MAIN_DB_PREFIX."mmimail_message_link";
+	$sql .= " WHERE fk_message = ".(int) $fk_message;
+	$sql .= " AND element_type <> 'user'";
+	if ($only === 'documents') {
+		$sql .= " AND element_type IN ('".implode("','", $documents)."')";
+	} elseif ($only === 'fiches') {
+		$sql .= " AND element_type NOT IN ('".implode("','", $documents)."')";
+	}
+	$resql = $db->query($sql);
+	if (!$resql) {
+		return array();
+	}
+
+	$rows = array();
+	while ($obj = $db->fetch_object($resql)) {
+		$rows[] = array('element_type' => $obj->element_type, 'fk_element' => (int) $obj->fk_element,
+			'matched_by' => $obj->matched_by);
+	}
+
+	usort($rows, function ($a, $b) use ($documents) {
+		$rankA = in_array($a['element_type'], $documents, true) ? 0 : ($a['element_type'] === 'societe' ? 1 : 2);
+		$rankB = in_array($b['element_type'], $documents, true) ? 0 : ($b['element_type'] === 'societe' ? 1 : 2);
+
+		return $rankA <=> $rankB;
+	});
+
+	return $rows;
 }
 
 /**

@@ -134,6 +134,44 @@ class MmimailFetcher
 	}
 
 	/**
+	 * En-têtes complets du message source, relus sur le serveur.
+	 *
+	 * Ils ne sont pas conservés en base : ils pèsent plusieurs kilo-octets par
+	 * message et ne servent qu'au diagnostic (chemin suivi, SPF/DKIM, client
+	 * d'origine). On va donc les chercher au moment où on les demande.
+	 *
+	 * @param  object $location Emplacement à lire
+	 * @return string           En-têtes bruts, ou chaîne vide (erreur dans $this->error)
+	 */
+	public function fetchHeaders($location)
+	{
+		$conn = $this->open($location);
+		if ($conn === null) {
+			return '';
+		}
+		$protocol = $conn['protocol'];
+		$sync = $conn['sync'];
+
+		try {
+			$res = $protocol->fetchItems(array('UID', 'BODY.PEEK[HEADER]'), array((int) $location->uid), null, true);
+		} catch (Exception $e) {
+			$this->error = $e->getMessage();
+			$protocol->logout();
+			return '';
+		}
+		$protocol->logout();
+
+		$fields = isset($res[(int) $location->uid]) ? (array) $res[(int) $location->uid] : array();
+		$headers = MmimailSync::fieldValue($fields, array('BODY[HEADER]', 'BODY.PEEK[HEADER]', 'RFC822.HEADER'));
+		if (!is_string($headers) || trim($headers) === '') {
+			$this->error = 'en-têtes introuvables à l\'emplacement enregistré';
+			return '';
+		}
+
+		return $headers;
+	}
+
+	/**
 	 * Transmet une pièce jointe au navigateur, sans passer par le disque.
 	 *
 	 * @param  object $location Emplacement

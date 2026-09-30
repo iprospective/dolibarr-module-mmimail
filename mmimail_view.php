@@ -26,6 +26,7 @@ if (empty($user->rights->mmimail->message->read) && empty($user->admin)) {
 
 $id = GETPOSTINT('id');
 $showOriginal = GETPOSTINT('original');
+$showHeaders = GETPOSTINT('headers');
 
 $acl = new MmimailAcl($db);
 if ($id <= 0 || !$acl->canReadMessage($user, $id)) {
@@ -77,7 +78,11 @@ foreach (array('to' => 'MMIMailTo', 'cc' => 'CC', 'bcc' => 'BCC') as $kind => $l
 print '</table>';
 print '</div><div class="fichehalfright">';
 print '<table class="border centpercent">';
-print '<tr><td class="titlefield">'.$langs->trans("MMIMailLinkedTo").'</td><td>'.mmimailLinksToHtml($db, $id, 10).'</td></tr>';
+$documentLinks = mmimailLinksToHtml($db, $id, 10, 'documents');
+print '<tr><td class="titlefield">'.$langs->trans("MMIMailLinkedDocuments").'</td><td>';
+print ($documentLinks !== '' ? $documentLinks : '<span class="opacitymedium">'.$langs->trans("MMIMailNoLinkedDocument").'</span>');
+print '</td></tr>';
+print '<tr><td>'.$langs->trans("MMIMailLinkedTo").'</td><td>'.mmimailLinksToHtml($db, $id, 10, 'fiches').'</td></tr>';
 print '<tr><td>'.$langs->trans("MMIMailLocation").'</td><td>'.dol_escape_htmltag(mmimailLocationLabel($db, $id, $user));
 if ($location !== null && $location->state !== 'present') {
 	print ' <span class="badge badge-status8 badge-status">'.dol_escape_htmltag($location->state).'</span>';
@@ -108,12 +113,32 @@ if ($showOriginal && $location !== null) {
 }
 
 print '<div class="tabsAction">';
+if ($location !== null) {
+	print '<a class="butAction" href="?id='.$id.($showOriginal ? '&original=1' : '').'&headers='.($showHeaders ? '0' : '1').'">';
+	print $langs->trans($showHeaders ? "MMIMailHideHeaders" : "MMIMailShowHeaders").'</a>';
+}
 if (!$showOriginal && $location !== null) {
 	print '<a class="butAction" href="?id='.$id.'&original=1">'.$langs->trans("MMIMailViewOriginal").'</a>';
 } elseif ($showOriginal) {
 	print '<a class="butAction" href="?id='.$id.'">'.$langs->trans("MMIMailBodyStored").'</a>';
 }
 print '</div>';
+
+// En-têtes du message source, relus sur le serveur à la demande.
+if ($showHeaders && $location !== null) {
+	$fetcher = isset($fetcher) ? $fetcher : new MmimailFetcher($db);
+	$rawHeaders = $fetcher->fetchHeaders($location);
+	print '<div class="fichecenter"><div class="underbanner clearboth"></div>';
+	print '<div class="paddingtop paddingbottom">';
+	if ($rawHeaders === '') {
+		print '<div class="warning">'.$langs->trans("MMIMailHeadersUnavailable", $fetcher->error).'</div>';
+	} else {
+		print '<pre style="white-space:pre-wrap;font-family:monospace;font-size:0.85em;background:#f8f8f8;padding:8px;border:1px solid #ddd;margin:0;max-height:400px;overflow:auto">';
+		print dol_escape_htmltag($rawHeaders, 0, 1);
+		print '</pre>';
+	}
+	print '</div></div>';
+}
 
 print '<div class="fichecenter"><div class="underbanner clearboth"></div>';
 print '<div class="paddingtop paddingbottom">';
