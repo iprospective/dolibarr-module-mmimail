@@ -33,7 +33,7 @@ require_once $script_dir.'/../class/mmimailmatcher.class.php';
 
 global $db;
 
-$opts = getopt('', array('all', 'since:', 'element:', 'domains', 'limit::'));
+$opts = getopt('', array('all', 'since:', 'element:', 'domains', 'objects', 'limit::'));
 if (empty($opts)) {
 	die("Rien à faire : préciser --all, --since=, --element= ou --domains.\n");
 }
@@ -60,6 +60,17 @@ if (isset($opts['all'])) {
 	}
 	echo "rattachement pour ".$parts[0]." #".$parts[1]."…\n";
 	$done = $matcher->rematchElement($parts[0], (int) $parts[1]);
+}
+
+if (isset($opts['objects']) || isset($opts['all'])) {
+	echo "rattachement aux documents (devis, commandes, factures)…\n";
+	$byEvent = $matcher->matchByActioncomm(0);
+	$byRef = $matcher->matchByReference((int) (isset($opts['limit']) ? $opts['limit'] : 0));
+	echo "  depuis les envois Dolibarr : ".max(0, $byEvent)."\n";
+	echo "  depuis les références citées : ".max(0, $byRef)."\n";
+	if ($byEvent >= 0 && $byRef >= 0) {
+		$done = max(0, $done) + $byEvent + $byRef;
+	}
 }
 
 if (isset($opts['domains'])) {
