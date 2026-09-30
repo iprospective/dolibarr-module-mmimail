@@ -41,6 +41,86 @@ class ActionsMmimail
 	}
 
 	/**
+	 * Avant envoi : le message part du SMTP du compte de l'expéditeur.
+	 *
+	 * @param  array       $parameters  Paramètres du hook
+	 * @param  object      $object      Objet CMailFile en cours d'envoi
+	 * @param  string      $action      Action courante
+	 * @param  HookManager $hookmanager Gestionnaire de hooks
+	 * @return int                      0 si OK
+	 */
+	public function sendMail($parameters, &$object, &$action, $hookmanager)
+	{
+		global $user;
+
+		if (!isModEnabled('mmimail') || !is_object($object) || get_class($object) !== 'CMailFile') {
+			return 0;
+		}
+		if (!getDolGlobalInt('MMIMAIL_TAKEOVER_SENDING', 0)) {
+			// Reprise des envois désactivée : on ne touche à rien. Cela permet de
+			// livrer le module sans modifier le comportement du jour au lendemain.
+			return 0;
+		}
+
+		dol_include_once('/mmimail/class/mmimailsender.class.php');
+		$sender = new MmimailSender($this->db);
+		$account = $sender->accountFor($user);
+		if ($account === null) {
+			dol_syslog('ActionsMmimail::sendMail aucun compte d\'expédition pour cet envoi : configuration Dolibarr conservée', LOG_WARNING);
+			return 0;
+		}
+		$sender->applySmtp($account, $object);
+
+		return 0;
+	}
+
+	/**
+	 * Après envoi : dépôt dans les Envoyés du compte, indexation, rattachement.
+	 *
+	 * @param  array       $parameters  Paramètres du hook
+	 * @param  object      $object      Objet CMailFile après envoi
+	 * @param  string      $action      Action courante
+	 * @param  HookManager $hookmanager Gestionnaire de hooks
+	 * @return int                      0 si OK
+	 */
+	public function sendMailAfter($parameters, &$object, &$action, $hookmanager)
+	{
+		global $user;
+
+		if (!isModEnabled('mmimail') || !is_object($object) || get_class($object) !== 'CMailFile') {
+			return 0;
+		}
+		if (!getDolGlobalInt('MMIMAIL_TAKEOVER_SENDING', 0)) {
+			return 0;
+		}
+		// Un envoi en échec n'a rien à archiver.
+		if (!empty($object->error)) {
+			return 0;
+		}
+
+		dol_include_once('/mmimail/class/mmimailsender.class.php');
+		$sender = new MmimailSender($this->db);
+		$account = $sender->accountFor($user);
+		if ($account === null) {
+			return 0;
+		}
+
+		$id = $sender->archiveSentMessage($account, $object);
+		if ($id < 0) {
+			// Un dépôt raté ne doit jamais faire échouer un envoi déjà parti :
+			// on trace, et la collecte rattrapera le message au prochain passage.
+			dol_syslog('ActionsMmimail::sendMailAfter '.$sender->error, LOG_WARNING);
+		} else {
+			// Mémorisé pour le déclencheur qui videra l'événement d'agenda, créé
+			// juste après l'envoi par le cœur de Dolibarr.
+			$_SESSION['mmimail_last_sent'] = array('fk_message' => (int) $id,
+				'message_id' => '', 'time' => dol_now());
+		}
+
+		return 0;
+	}
+
+	/**
 	 * Dépose les emails dans la liste des échanges.
 	 *
 	 * @param  array       $parameters  objecttype, id, filters

@@ -73,6 +73,14 @@ class InterfaceMmimailaddresses extends DolibarrTriggers
 			return 1;
 		}
 
+		// L'événement d'agenda d'un email envoyé est créé APRÈS l'envoi : c'est
+		// ici qu'on peut le relier au message indexé et le débarrasser de son
+		// contenu, qui vit désormais dans mmimail (RM3346).
+		if ($action === 'ACTION_CREATE' && getDolGlobalInt('MMIMAIL_TAKEOVER_SENDING', 0)) {
+			$this->attachSentEvent($object);
+			return 1;
+		}
+
 		if (!isset($map[$action])) {
 			return 0;
 		}
@@ -85,6 +93,35 @@ class InterfaceMmimailaddresses extends DolibarrTriggers
 		}
 
 		return 1;
+	}
+
+	/**
+	 * Relie l'événement d'agenda d'un email envoyé au message indexé, puis vide
+	 * son contenu : l'événement garde sa date, son sujet et son lien vers le
+	 * document, mais plus le corps de l'email.
+	 *
+	 * @param  CommonObject $object Événement d'agenda
+	 * @return void
+	 */
+	private function attachSentEvent($object)
+	{
+		if (empty($object->email_msgid)) {
+			return;
+		}
+
+		dol_include_once('/mmimail/class/mmimailsender.class.php');
+
+		$sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."mmimail_message";
+		$sql .= " WHERE message_id = '".$this->db->escape($object->email_msgid)."'";
+		$resql = $this->db->query($sql);
+		if (!$resql || !($row = $this->db->fetch_object($resql))) {
+			// Le message n'a pas (encore) été indexé : on laisse l'événement
+			// intact. Mieux vaut un contenu en double qu'un contenu perdu.
+			return;
+		}
+
+		$sender = new MmimailSender($this->db);
+		$sender->stripActioncommContent((int) $object->id, (int) $row->rowid);
 	}
 
 	/**

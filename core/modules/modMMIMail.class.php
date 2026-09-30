@@ -57,7 +57,9 @@ class modMMIMail extends DolibarrModules
 			// Le module répond au socle des échanges (liste unifiée des
 			// communications), au même titre que les futurs modules SMS et
 			// téléphonie.
-			'hooks' => array('data' => array('mmiexchangestab')),
+			// « mmiexchangestab » : le module fournit ses emails à la liste des
+			// échanges. « mail » et « main » : reprise des envois (RM3346).
+			'hooks' => array('data' => array('mmiexchangestab', 'mail', 'main')),
 		);
 
 		// Répertoire temporaire (pièces jointes en cours de rédaction, RM3335).
@@ -79,6 +81,11 @@ class modMMIMail extends DolibarrModules
 			1 => array('MMIMAIL_EXCLUDED_FOLDERS_DEFAULT', 'chaine', 'personnel,privé,prive,personal,private', 'Dossiers IMAP jamais collectés (séparés par des virgules)', 0, 'current', 1),
 			2 => array('MMIMAIL_BODY_MAX_BYTES', 'chaine', '65536', 'Taille maximale du texte conservé pour un message', 0, 'current', 1),
 			3 => array('MMIMAIL_FETCH_BATCH', 'chaine', '200', 'Nombre de messages lus par lot lors d une passe', 0, 'current', 1),
+			// Livré à 0 : le module n'altère pas les envois tant qu'on ne le lui
+			// demande pas. La bascule se fait en connaissance de cause, une fois
+			// les comptes SMTP renseignés et testés.
+			4 => array('MMIMAIL_TAKEOVER_SENDING', 'chaine', '0', 'Les envois Dolibarr partent du compte de l expediteur et sont deposes dans ses Envoyes', 0, 'current', 1),
+			5 => array('MMIMAIL_DEFAULT_SEND_ACCOUNT', 'chaine', '0', 'Compte utilise pour les envois automatiques sans utilisateur connecte', 0, 'current', 1),
 		);
 
 		// Onglets « Emails » sur les fiches où l'on suit une relation.

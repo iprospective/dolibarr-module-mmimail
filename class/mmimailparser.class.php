@@ -106,7 +106,34 @@ class MmimailParser
 			'references'  => $references,
 			'thread_key'  => $thread,
 			'is_bulk'     => self::looksLikeBulk($h),
+			// Dolibarr pose le trackid dans le Message-ID, et aussi dans un
+			// en-tête dédié selon le mode d'envoi : on lit les deux.
+			'trackid'     => self::extractTrackid($h, $messageid),
 		);
+	}
+
+	/**
+	 * Trackid du message : l'en-tête dédié s'il existe, sinon celui glissé dans
+	 * le Message-ID par Dolibarr.
+	 *
+	 * @param  array  $headers   En-têtes repliés
+	 * @param  string $messageid Identifiant du message
+	 * @return string            Trackid, ou chaîne vide
+	 */
+	public static function extractTrackid($headers, $messageid)
+	{
+		$fromHeader = self::headerValue($headers, 'x-dolibarr-trackid');
+		if ($fromHeader !== '') {
+			// Forme « pro44283@hôte » : on ne garde que la partie utile.
+			$fromHeader = preg_replace('/@.*$/', '', trim($fromHeader));
+			if (preg_match('/^[A-Za-z]+\d+$/', $fromHeader)) {
+				return $fromHeader;
+			}
+		}
+
+		require_once dirname(__FILE__).'/mmimailtrackid.class.php';
+
+		return MmimailTrackid::fromMessageId($messageid);
 	}
 
 	/**
