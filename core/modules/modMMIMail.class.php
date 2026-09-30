@@ -86,6 +86,7 @@ class modMMIMail extends DolibarrModules
 			// les comptes SMTP renseignés et testés.
 			4 => array('MMIMAIL_TAKEOVER_SENDING', 'chaine', '0', 'Les envois Dolibarr partent du compte de l expediteur et sont deposes dans ses Envoyes', 0, 'current', 1),
 			5 => array('MMIMAIL_DEFAULT_SEND_ACCOUNT', 'chaine', '0', 'Compte utilise pour les envois automatiques sans utilisateur connecte', 0, 'current', 1),
+			6 => array('MMIMAIL_RECONCILE_BATCH', 'chaine', '500', 'Nombre d emplacements verifies par passage de la reconciliation', 0, 'current', 1),
 		);
 
 		// Onglets « Emails » sur les fiches où l'on suit une relation.

@@ -17,6 +17,7 @@ require_once dirname(__FILE__).'/mmimailaccount.class.php';
 require_once dirname(__FILE__).'/mmimailsync.class.php';
 require_once dirname(__FILE__).'/mmimailbodystructure.class.php';
 require_once dirname(__FILE__).'/mmimailparser.class.php';
+require_once dirname(__FILE__).'/mmimailreconcile.class.php';
 
 /**
  * Lecture à la demande.
@@ -69,10 +70,11 @@ class MmimailFetcher
 	/**
 	 * Récupère le message original, en HTML si le message en contenait.
 	 *
-	 * @param  object $location Emplacement à lire
-	 * @return array            ['html' => string, 'text' => string, 'attachments' => array, 'ok' => bool]
+	 * @param  object $location      Emplacement à lire
+	 * @param  bool   $allowRelocate Chercher le message ailleurs s'il a bougé
+	 * @return array                 ['html' => string, 'text' => string, 'attachments' => array, 'ok' => bool]
 	 */
-	public function fetchOriginal($location)
+	public function fetchOriginal($location, $allowRelocate = true)
 	{
 		$out = array('html' => '', 'text' => '', 'attachments' => array(), 'ok' => false);
 
@@ -94,11 +96,23 @@ class MmimailFetcher
 		$structure = isset($structures[(int) $location->uid])
 			? MmimailBodystructure::parseRaw($structures[(int) $location->uid]) : array();
 		if (empty($structure)) {
-			// Le message n'est plus à cet endroit : la réconciliation (RM3330)
-			// le retrouvera ; ici on le dit, on n'invente pas.
-			$this->error = 'Message introuvable à son emplacement enregistré';
+			// Le message n'est plus là où on l'avait laissé. Plutôt que d'afficher
+			// une erreur pour un message simplement rangé ailleurs, on le cherche
+			// TOUT DE SUITE par son Message-ID (RM3330).
 			$protocol->logout();
-			return $out;
+			if (!$allowRelocate) {
+				$this->error = 'message introuvable même après recherche dans les autres dossiers';
+				return $out;
+			}
+			$reconcile = new MmimailReconcile($this->db);
+			$relocated = $reconcile->relocateNow($location);
+			if ($relocated === null) {
+				$this->error = $reconcile->error ?: 'message introuvable à son emplacement enregistré';
+				return $out;
+			}
+
+			// Retrouvé : on relit à son nouvel emplacement, une seule fois.
+			return $this->fetchOriginal($relocated, false);
 		}
 
 		$parts = MmimailBodystructure::flatten($structure);
@@ -177,10 +191,11 @@ class MmimailFetcher
 	 * @param  object $location Emplacement
 	 * @param  string $partId   Numéro de partie
 	 * @param  string $filename Nom proposé au téléchargement
-	 * @param  string $mimetype Type du fichier
-	 * @return int              1 si envoyé, -1 sinon (erreur dans $this->error)
+	 * @param  string $mimetype      Type du fichier
+	 * @param  bool   $allowRelocate Chercher le message ailleurs s'il a bougé
+	 * @return int                   1 si envoyé, -1 sinon (erreur dans $this->error)
 	 */
-	public function streamAttachment($location, $partId, $filename, $mimetype)
+	public function streamAttachment($location, $partId, $filename, $mimetype, $allowRelocate = true)
 	{
 		$conn = $this->open($location);
 		if ($conn === null) {
@@ -198,6 +213,19 @@ class MmimailFetcher
 		}
 		$structure = isset($structures[(int) $location->uid])
 			? MmimailBodystructure::parseRaw($structures[(int) $location->uid]) : array();
+		if (empty($structure) && $allowRelocate) {
+			// Message déplacé depuis la dernière collecte : on le retrouve avant
+			// de renoncer, sinon le téléchargement échouerait pour rien.
+			$protocol->logout();
+			$reconcile = new MmimailReconcile($this->db);
+			$relocated = $reconcile->relocateNow($location);
+			if ($relocated === null) {
+				$this->error = $reconcile->error ?: 'pièce jointe introuvable';
+				return -1;
+			}
+
+			return $this->streamAttachment($relocated, $partId, $filename, $mimetype, false);
+		}
 		$encoding = '';
 		if (!empty($structure)) {
 			foreach (MmimailBodystructure::flatten($structure) as $part) {
