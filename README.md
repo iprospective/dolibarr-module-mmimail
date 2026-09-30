@@ -20,7 +20,7 @@ Chantier et cahier des charges : ticket Redmine **RM3217** (pisceen/dolibarr).
 | Socle : tables, comptes IMAP/SMTP, interrupteur de synchro | RM3325 | en revue |
 | Synchronisation IMAP incrémentale | RM3326 | en cours |
 | Extraction du texte | RM3327 | en revue (MR !1) |
-| Adresses et rattachement aux fiches | RM3328 | à faire |
+| Adresses et rattachement aux fiches | RM3328 | en cours |
 | Rattachement aux objets (devis, commande, facture) | RM3329 | à faire |
 | Réconciliation des emplacements | RM3330 | à faire |
 | Droits par utilisateurs et groupes | RM3331 | à faire |

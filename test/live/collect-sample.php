@@ -171,7 +171,9 @@ if ($obj = $db->fetch_object($resql)) {
 
 $protocol->logout();
 
-if (empty($opts['keep'])) {
+// Attention : une option sans valeur vaut `false` dans getopt — c'est isset()
+// qui répond, jamais empty().
+if (!isset($opts['keep'])) {
 	$sql = "SELECT DISTINCT fk_message FROM ".MAIN_DB_PREFIX."mmimail_location WHERE fk_account = ".(int) $accountId;
 	$resql = $db->query($sql);
 	$ids = array();
