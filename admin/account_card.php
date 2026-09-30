@@ -17,6 +17,7 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
 dol_include_once('/mmimail/lib/mmimail.lib.php');
 dol_include_once('/mmimail/class/mmimailaccount.class.php');
 dol_include_once('/mmimail/class/mmimailconnector.class.php');
+dol_include_once('/mmimail/class/mmimailacl.class.php');
 
 global $conf, $db, $langs, $user;
 
@@ -67,6 +68,26 @@ if ($action == 'add' || $action == 'update') {
 	}
 	setEventMessages($langs->trans($account->error ?: 'ErrorFailedToSaveRecord'), null, 'errors');
 	$action = ($action == 'add' ? 'create' : 'edit');
+}
+
+if ($action == 'grant' && $id > 0) {
+	$acl = new MmimailAcl($db);
+	$type = GETPOST('grantee_type', 'aZ09');
+	$grantee = GETPOSTINT($type == 'group' ? 'fk_usergroup' : 'fk_user_grantee');
+	if ($grantee > 0 && $acl->grant($id, $type, $grantee, $user) >= 0) {
+		setEventMessages($langs->trans("RecordSaved"), null, 'mesgs');
+	} else {
+		setEventMessages($langs->trans($acl->error ?: 'ErrorFailedToSaveRecord'), null, 'errors');
+	}
+	$action = '';
+}
+
+if ($action == 'revoke' && $id > 0) {
+	$acl = new MmimailAcl($db);
+	if ($acl->revoke(GETPOSTINT('aclid')) > 0) {
+		setEventMessages($langs->trans("RecordDeleted"), null, 'mesgs');
+	}
+	$action = '';
 }
 
 if ($action == 'confirm_delete' && GETPOST('confirm') == 'yes' && $id > 0) {
@@ -190,6 +211,57 @@ if (!$editing && $id > 0) {
 }
 
 print '</table>';
+
+if (!$editing && $id > 0) {
+	// --- Droits de lecture (RM3331)
+	print '<br>';
+	print load_fiche_titre($langs->trans("MMIMailAclTitle"), '', '');
+	print '<div class="info opacitymedium">'.$langs->trans("MMIMailAclHelp").'</div>';
+
+	$acl = new MmimailAcl($db);
+	$grants = $acl->listGrants($id);
+
+	print '<table class="noborder centpercent">';
+	print '<tr class="liste_titre"><th>'.$langs->trans("Type").'</th><th>'.$langs->trans("Name").'</th>';
+	print '<th class="right">'.$langs->trans("Action").'</th></tr>';
+
+	if ($account->fk_user_owner > 0) {
+		$owner = new User($db);
+		if ($owner->fetch($account->fk_user_owner) > 0) {
+			print '<tr class="oddeven"><td>'.$langs->trans("MMIMailOwner").'</td><td>'.$owner->getNomUrl(1).'</td>';
+			print '<td class="right opacitymedium">'.$langs->trans("MMIMailAclImplicit").'</td></tr>';
+		}
+	}
+	if (empty($grants)) {
+		print '<tr class="oddeven"><td colspan="3" class="opacitymedium">'.$langs->trans("MMIMailAclNone").'</td></tr>';
+	} else {
+		foreach ($grants as $grant) {
+			print '<tr class="oddeven"><td>'.$langs->trans($grant['grantee_type'] == 'group' ? "Group" : "User").'</td><td>';
+			if ($grant['grantee_type'] == 'group') {
+				require_once DOL_DOCUMENT_ROOT.'/user/class/usergroup.class.php';
+				$group = new UserGroup($db);
+				print ($group->fetch($grant['fk_grantee']) > 0) ? $group->getNomUrl(1) : '#'.$grant['fk_grantee'];
+			} else {
+				$member = new User($db);
+				print ($member->fetch($grant['fk_grantee']) > 0) ? $member->getNomUrl(1) : '#'.$grant['fk_grantee'];
+			}
+			print '</td><td class="right"><a class="butActionDelete small" href="?id='.$id.'&action=revoke&token='.newToken().'&aclid='.$grant['rowid'].'">'.$langs->trans("Delete").'</a></td></tr>';
+		}
+	}
+	print '</table>';
+
+	print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'?id='.$id.'">';
+	print '<input type="hidden" name="token" value="'.newToken().'">';
+	print '<input type="hidden" name="action" value="grant">';
+	print '<div class="center"><br>';
+	print $langs->trans("MMIMailAclAddUser").' '.$form->select_dolusers(0, 'fk_user_grantee', 1);
+	print ' <input type="submit" class="button small" name="adduser" value="'.$langs->trans("Add").'" onclick="document.getElementsByName(\'grantee_type\')[0].value=\'user\';">';
+	print '<br><br>';
+	print $langs->trans("MMIMailAclAddGroup").' '.$form->select_dolgroups(0, 'fk_usergroup', 1);
+	print ' <input type="submit" class="button small" name="addgroup" value="'.$langs->trans("Add").'" onclick="document.getElementsByName(\'grantee_type\')[0].value=\'group\';">';
+	print '<input type="hidden" name="grantee_type" value="user">';
+	print '</div></form>';
+}
 
 if ($editing) {
 	print '<div class="center"><input type="submit" class="button" value="'.$langs->trans("Save").'">';
