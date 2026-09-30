@@ -26,6 +26,7 @@
  */
 
 require_once dirname(__FILE__).'/mmimailaddress.class.php';
+require_once dirname(__FILE__).'/mmimailtrackid.class.php';
 
 /**
  * Moulinette de rattachement.
@@ -554,6 +555,120 @@ class MmimailMatcher
 		$this->stats['message_links'] += $total;
 
 		return $total;
+	}
+
+	/**
+	 * Rattache les messages au document que leur TRACKID désigne.
+	 *
+	 * Dolibarr glisse le type et l'identifiant de l'objet dans le Message-ID
+	 * (`…-dolibarr-pro44283@…`). C'est la source la plus fiable qui existe : pas
+	 * de référence à reconnaître dans un sujet, et cela résiste au relais
+	 * d'envoi qui réécrit tout le corps du message.
+	 *
+	 * @param  int $limit Nombre maximal de messages traités (0 = tous)
+	 * @return int        Nombre de rattachements posés, ou -1 si erreur
+	 */
+	public function matchByTrackid($limit = 0)
+	{
+		// Renseigne d'abord la colonne pour les messages déjà collectés.
+		$sql = "UPDATE ".MAIN_DB_PREFIX."mmimail_message";
+		$sql .= " SET trackid = REGEXP_REPLACE(message_id, '^.*-dolibarr-([A-Za-z]+[0-9]+)@.*$', '\\\\1')";
+		$sql .= " WHERE trackid IS NULL AND message_id LIKE '%-dolibarr-%'";
+		if (!$this->db->query($sql)) {
+			$this->error = $this->db->lasterror();
+			return -1;
+		}
+
+		$sql = "SELECT rowid, trackid FROM ".MAIN_DB_PREFIX."mmimail_message";
+		$sql .= " WHERE trackid IS NOT NULL AND trackid <> ''";
+		if ($limit > 0) {
+			$sql .= $this->db->plimit($limit, 0);
+		}
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			$this->error = $this->db->lasterror();
+			return -1;
+		}
+
+		$now = "'".$this->db->idate(dol_now())."'";
+		$values = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$target = MmimailTrackid::parse($obj->trackid);
+			if ($target === null) {
+				continue;
+			}
+			// Un trackid vers un tiers ou un contact n'apporte rien de plus que
+			// le rattachement par adresse : on ne garde que les documents.
+			if (!in_array($target['element_type'], array('propal', 'commande', 'facture', 'order_supplier',
+				'invoice_supplier', 'supplier_proposal', 'shipping', 'ticket', 'projet'), true)) {
+				continue;
+			}
+			$values[] = "(".(int) $obj->rowid.", '".$this->db->escape($target['element_type'])."', "
+				.(int) $target['fk_element'].", 'trackid', ".$now.")";
+		}
+
+		$total = 0;
+		foreach (array_chunk($values, 500) as $chunk) {
+			$sql = "INSERT IGNORE INTO ".MAIN_DB_PREFIX."mmimail_message_link";
+			$sql .= " (fk_message, element_type, fk_element, matched_by, date_creation) VALUES ";
+			$sql .= implode(', ', $chunk);
+			$res = $this->db->query($sql);
+			if (!$res) {
+				$this->error = $this->db->lasterror();
+				return -1;
+			}
+			$total += $this->db->affected_rows($res);
+		}
+		$this->stats['message_links'] += $total;
+
+		return $total;
+	}
+
+	/**
+	 * Propage le rattachement d'un document à TOUT LE FIL de discussion.
+	 *
+	 * Le cas qui l'impose : un devis part de Dolibarr via le relais d'envoi, qui
+	 * réécrit tous les liens du message pour son suivi statistique. Le client
+	 * répond ; sa réponse ne contient plus ni la référence dans le sujet, ni
+	 * l'URL d'origine — le jeton de suivi est binaire et opaque, il n'y a rien à
+	 * en extraire. La réponse n'était donc rattachée à rien.
+	 *
+	 * Mais elle appartient au même fil que le message d'envoi (In-Reply-To /
+	 * References), et celui-là connaît son document. On propage : la référence
+	 * n'a pas besoin d'être citée dans chaque message d'une conversation.
+	 *
+	 * @param  int $limit Nombre maximal de fils traités (0 = tous)
+	 * @return int        Nombre de rattachements posés, ou -1 si erreur
+	 */
+	public function matchByThread($limit = 0)
+	{
+		$documents = array("'propal'", "'commande'", "'facture'", "'order_supplier'", "'shipping'", "'ticket'");
+		$now = "'".$this->db->idate(dol_now())."'";
+
+		$sql = "INSERT INTO ".MAIN_DB_PREFIX."mmimail_message_link (fk_message, element_type, fk_element, matched_by, date_creation)";
+		$sql .= " SELECT DISTINCT m2.rowid, ml.element_type, ml.fk_element, 'thread', ".$now;
+		$sql .= " FROM ".MAIN_DB_PREFIX."mmimail_message m1";
+		$sql .= " INNER JOIN ".MAIN_DB_PREFIX."mmimail_message_link ml ON ml.fk_message = m1.rowid";
+		$sql .= "   AND ml.element_type IN (".implode(',', $documents).")";
+		$sql .= " INNER JOIN ".MAIN_DB_PREFIX."mmimail_message m2 ON m2.thread_key = m1.thread_key";
+		$sql .= "   AND m2.rowid <> m1.rowid";
+		$sql .= " WHERE m1.thread_key IS NOT NULL AND m1.thread_key <> ''";
+		$sql .= " AND NOT EXISTS (SELECT 1 FROM ".MAIN_DB_PREFIX."mmimail_message_link ml2";
+		$sql .= "   WHERE ml2.fk_message = m2.rowid AND ml2.element_type = ml.element_type";
+		$sql .= "   AND ml2.fk_element = ml.fk_element)";
+		if ($limit > 0) {
+			$sql .= " LIMIT ".(int) $limit;
+		}
+
+		$res = $this->db->query($sql);
+		if (!$res) {
+			$this->error = $this->db->lasterror();
+			return -1;
+		}
+		$posed = $this->db->affected_rows($res);
+		$this->stats['message_links'] += $posed;
+
+		return $posed;
 	}
 
 	/**

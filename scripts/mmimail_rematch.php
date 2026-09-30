@@ -33,7 +33,7 @@ require_once $script_dir.'/../class/mmimailmatcher.class.php';
 
 global $db;
 
-$opts = getopt('', array('all', 'since:', 'element:', 'domains', 'objects', 'limit::'));
+$opts = getopt('', array('all', 'since:', 'element:', 'domains', 'objects', 'threads', 'limit::'));
 if (empty($opts)) {
 	die("Rien à faire : préciser --all, --since=, --element= ou --domains.\n");
 }
@@ -64,12 +64,26 @@ if (isset($opts['all'])) {
 
 if (isset($opts['objects']) || isset($opts['all'])) {
 	echo "rattachement aux documents (devis, commandes, factures)…\n";
+	$byTrack = $matcher->matchByTrackid(0);
+	echo "  depuis le trackid du message : ".max(0, $byTrack)."\n";
+	if ($byTrack >= 0) {
+		$done = max(0, $done) + $byTrack;
+	}
 	$byEvent = $matcher->matchByActioncomm(0);
 	$byRef = $matcher->matchByReference((int) (isset($opts['limit']) ? $opts['limit'] : 0));
 	echo "  depuis les envois Dolibarr : ".max(0, $byEvent)."\n";
 	echo "  depuis les références citées : ".max(0, $byRef)."\n";
 	if ($byEvent >= 0 && $byRef >= 0) {
 		$done = max(0, $done) + $byEvent + $byRef;
+	}
+}
+
+if (isset($opts['threads']) || isset($opts['all']) || isset($opts['objects'])) {
+	echo "propagation des documents au fil de discussion…\n";
+	$byThread = $matcher->matchByThread(0);
+	echo "  depuis le fil : ".max(0, $byThread)."\n";
+	if ($byThread >= 0) {
+		$done = max(0, $done) + $byThread;
 	}
 }
 

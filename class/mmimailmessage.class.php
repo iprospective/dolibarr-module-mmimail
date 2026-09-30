@@ -10,6 +10,7 @@
  */
 
 require_once dirname(__FILE__).'/mmimailaddress.class.php';
+require_once dirname(__FILE__).'/mmimailtrackid.class.php';
 
 /**
  * Message indexé.
@@ -47,6 +48,75 @@ class MmimailMessage
 	}
 
 	/**
+	 * Fenêtre de rapprochement, en secondes, pour deux exemplaires du même
+	 * message. Les horloges du serveur d'envoi et du client de messagerie ne
+	 * sont pas à la seconde près.
+	 */
+	const DEDUP_WINDOW = 300;
+
+	/**
+	 * Empreinte d'un message, indépendante de son Message-ID.
+	 *
+	 * Le même email peut exister en deux exemplaires avec des identifiants
+	 * différents : celui déposé par l'ERP dans les Envoyés, et celui que le
+	 * client de messagerie du commercial a gardé de son côté. Ils ont en commun
+	 * l'expéditeur, les destinataires, le sujet et la minute d'envoi.
+	 *
+	 * Le sujet est normalisé (casse, espaces, préfixes Re:/Fwd:) pour résister
+	 * aux réécritures des clients de messagerie.
+	 *
+	 * @param  string $from       Adresse d'expéditeur
+	 * @param  array  $recipients Adresses de destinataires
+	 * @param  string $subject    Sujet
+	 * @param  int    $date       Date d'envoi
+	 * @return string             Empreinte (40 caractères)
+	 */
+	public static function dedupKey($from, $recipients, $subject, $date)
+	{
+		$normalizedSubject = dol_strtolower(trim((string) $subject));
+		$normalizedSubject = preg_replace('/^((re|ref|rép|rep|fwd|fw|tr)\s*:\s*)+/iu', '', $normalizedSubject);
+		$normalizedSubject = preg_replace('/\s+/u', ' ', $normalizedSubject);
+
+		$peers = array();
+		foreach ((array) $recipients as $one) {
+			$email = is_array($one) ? (isset($one['email']) ? $one['email'] : '') : $one;
+			$email = MmimailAddress::normalize($email);
+			if ($email !== '') {
+				$peers[] = $email;
+			}
+		}
+		sort($peers);
+
+		return sha1(dol_strtolower(MmimailAddress::normalize($from)).'|'.implode(',', $peers).'|'.$normalizedSubject);
+	}
+
+	/**
+	 * Cherche un message déjà enregistré qui serait le même exemplaire, à un
+	 * autre identifiant près.
+	 *
+	 * @param  string $dedupKey Empreinte
+	 * @param  int    $date     Date du message
+	 * @return int              rowid, ou 0
+	 */
+	public function findDuplicate($dedupKey, $date)
+	{
+		if ($dedupKey === '') {
+			return 0;
+		}
+		$sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."mmimail_message";
+		$sql .= " WHERE dedup_key = '".$this->db->escape($dedupKey)."'";
+		$sql .= " AND date_msg BETWEEN '".$this->db->idate($date - self::DEDUP_WINDOW)."'";
+		$sql .= " AND '".$this->db->idate($date + self::DEDUP_WINDOW)."'";
+		$sql .= " ORDER BY rowid ASC LIMIT 1";
+		$resql = $this->db->query($sql);
+		if ($resql && ($obj = $this->db->fetch_object($resql))) {
+			return (int) $obj->rowid;
+		}
+
+		return 0;
+	}
+
+	/**
 	 * Enregistre un message et son emplacement.
 	 *
 	 * Le même message peut arriver par plusieurs boîtes : il n'est stocké
@@ -71,6 +141,20 @@ class MmimailMessage
 		if ($id < 0) {
 			$this->db->rollback();
 			return -1;
+		}
+
+		if ($id === 0) {
+			// Pas le même identifiant, mais peut-être le même message : c'est le
+			// cas de l'exemplaire déposé par l'ERP et de celui gardé par le
+			// client de messagerie. On rattache alors l'emplacement à la fiche
+			// existante au lieu d'en créer une seconde.
+			$date = $headers['date'] > 0 ? $headers['date'] : (isset($data['internal_date']) ? (int) $data['internal_date'] : dol_now());
+			$dedupKey = self::dedupKey($headers['from'],
+				array_merge((array) $headers['to'], (array) $headers['cc']), $headers['subject'], $date);
+			$id = $this->findDuplicate($dedupKey, $date);
+			if ($id > 0) {
+				dol_syslog('MmimailMessage::store exemplaire supplémentaire du message '.$id.' (empreinte '.$dedupKey.')', LOG_DEBUG);
+			}
 		}
 
 		if ($id === 0) {
@@ -130,9 +214,16 @@ class MmimailMessage
 
 		$date = $headers['date'] > 0 ? $headers['date'] : (isset($data['internal_date']) ? (int) $data['internal_date'] : dol_now());
 
+		$dedupKey = self::dedupKey($headers['from'],
+			array_merge((array) $headers['to'], (array) $headers['cc']), $headers['subject'], $date);
+		// Le trackid, quand Dolibarr a envoyé le message, dit de quel document
+		// il s'agit — même si le relais d'envoi a réécrit tout le corps. Il vient
+		// de l'en-tête dédié quand il y est, du Message-ID sinon.
+		$trackid = !empty($headers['trackid']) ? $headers['trackid'] : MmimailTrackid::fromMessageId($messageid);
+
 		$sql = "INSERT INTO ".MAIN_DB_PREFIX."mmimail_message";
 		$sql .= " (message_id, date_msg, direction, subject, fk_sender_address, in_reply_to, thread_key,";
-		$sql .= " has_attachments, size_bytes, fk_actioncomm, date_creation) VALUES (";
+		$sql .= " dedup_key, trackid, has_attachments, size_bytes, fk_actioncomm, date_creation) VALUES (";
 		$sql .= "'".$this->db->escape($messageid)."'";
 		$sql .= ", '".$this->db->idate($date)."'";
 		$sql .= ", '".$this->db->escape(isset($data['direction']) ? $data['direction'] : 'in')."'";
@@ -140,6 +231,8 @@ class MmimailMessage
 		$sql .= ", ".($senderId > 0 ? (int) $senderId : 'NULL');
 		$sql .= ", ".($headers['in_reply_to'] === '' ? 'NULL' : "'".$this->db->escape($headers['in_reply_to'])."'");
 		$sql .= ", ".($headers['thread_key'] === '' ? 'NULL' : "'".$this->db->escape($headers['thread_key'])."'");
+		$sql .= ", '".$this->db->escape($dedupKey)."'";
+		$sql .= ", ".($trackid === '' ? 'NULL' : "'".$this->db->escape($trackid)."'");
 		$sql .= ", ".(empty($data['attachments']) ? 0 : 1);
 		$sql .= ", ".(int) (isset($data['size']) ? $data['size'] : 0);
 		$sql .= ", ".$this->resolveActioncomm($messageid);
