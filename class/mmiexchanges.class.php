@@ -106,59 +106,279 @@ class MmiExchanges
 	}
 
 	/**
-	 * Rend le tableau des échanges.
+	 * Les objets Dolibarr qui portent un onglet « Échanges » (RM3377).
 	 *
-	 * @param  array $rows Lignes produites par exchange_rows()
-	 * @return string      Code HTML
+	 * UNE table, et rien d'autre : `exchanges.php` la lit pour charger la fiche,
+	 * bâtir son en-tête et vérifier les droits, et le descripteur la lit pour
+	 * déclarer ses onglets. Avant, l'en-tête était un `if/elseif` sur trois
+	 * types — avec seize, c'était seize branches à tenir d'accord, et la
+	 * première divergence passait inaperçue.
+	 *
+	 * Les clés sont les `element_type` que le rattachement écrit dans
+	 * `mmimail_message_link` (cf. MmimailTrackid::prefixes) : c'est ce qui fait
+	 * que le fournisseur d'emails n'a AUCUNE liste à connaître.
+	 *
+	 * `feature`, `share`, `feature2` et `keyfield` sont les arguments de
+	 * `restrictedArea()` du cœur, RELEVÉS DANS SES PROPRES CARTES — pas devinés.
+	 * On délègue le contrôle d'accès plutôt que de recopier des noms de droits :
+	 * le cœur vérifie aussi que l'objet appartient au périmètre de l'utilisateur
+	 * (entité, tiers rattaché), ce qu'une lecture de `$user->rights->x->lire` ne
+	 * fait pas. Le détail compte : la fiche utilisateur exige un SECOND niveau
+	 * (`user`/`user`), la facture fournisseur passe par `fournisseur`/`facture`,
+	 * et l'adhérent se rattache par `socid` et non `fk_soc`. Une approximation
+	 * ici ouvre ou ferme l'accès au hasard.
+	 *
+	 * @return array element_type => description de l'objet
 	 */
-	public static function render($rows)
+	public static function objectTypes()
+	{
+		return array(
+			'societe' => array(
+				'class' => 'Societe', 'file' => '/societe/class/societe.class.php',
+				'lib' => '/core/lib/company.lib.php', 'head' => 'societe_prepare_head',
+				'picto' => 'company', 'banner' => 'socid', 'label' => 'ThirdParty',
+				'feature' => 'societe', 'share' => '&societe', 'feature2' => '', 'keyfield' => 'fk_soc',
+				'tab' => 'thirdparty',
+			),
+			'socpeople' => array(
+				'class' => 'Contact', 'file' => '/contact/class/contact.class.php',
+				'lib' => '/core/lib/contact.lib.php', 'head' => 'contact_prepare_head',
+				'picto' => 'contact', 'banner' => 'id', 'label' => 'Contact',
+				'feature' => 'contact', 'share' => 'socpeople&societe', 'feature2' => '', 'keyfield' => '',
+				'tab' => 'contact',
+			),
+			'projet' => array(
+				'class' => 'Project', 'file' => '/projet/class/project.class.php',
+				'lib' => '/core/lib/project.lib.php', 'head' => 'project_prepare_head',
+				'picto' => 'project', 'banner' => 'ref', 'label' => 'Project',
+				'feature' => 'projet', 'share' => 'projet&project', 'feature2' => '', 'keyfield' => 'fk_soc',
+				'tab' => 'project',
+			),
+			'propal' => array(
+				'class' => 'Propal', 'file' => '/comm/propal/class/propal.class.php',
+				'lib' => '/core/lib/propal.lib.php', 'head' => 'propal_prepare_head',
+				'picto' => 'propal', 'banner' => 'ref', 'label' => 'Proposal',
+				'feature' => 'propal', 'share' => '', 'feature2' => '', 'keyfield' => 'fk_soc',
+				'tab' => 'propal',
+			),
+			'commande' => array(
+				'class' => 'Commande', 'file' => '/commande/class/commande.class.php',
+				'lib' => '/core/lib/order.lib.php', 'head' => 'commande_prepare_head',
+				'picto' => 'order', 'banner' => 'ref', 'label' => 'Order',
+				'feature' => 'commande', 'share' => '', 'feature2' => '', 'keyfield' => 'fk_soc',
+				'tab' => 'order',
+			),
+			'facture' => array(
+				'class' => 'Facture', 'file' => '/compta/facture/class/facture.class.php',
+				'lib' => '/core/lib/invoice.lib.php', 'head' => 'facture_prepare_head',
+				'picto' => 'bill', 'banner' => 'ref', 'label' => 'Bill',
+				'feature' => 'facture', 'share' => '', 'feature2' => '', 'keyfield' => 'fk_soc',
+				'tab' => 'invoice',
+			),
+			'order_supplier' => array(
+				'class' => 'CommandeFournisseur', 'file' => '/fourn/class/fournisseur.commande.class.php',
+				'lib' => '/core/lib/fourn.lib.php', 'head' => 'ordersupplier_prepare_head',
+				'picto' => 'order', 'banner' => 'ref', 'label' => 'SupplierOrder',
+				'feature' => 'fournisseur', 'share' => 'commande_fournisseur', 'feature2' => 'commande', 'keyfield' => 'fk_soc',
+				'tab' => 'supplier_order',
+			),
+			'invoice_supplier' => array(
+				'class' => 'FactureFournisseur', 'file' => '/fourn/class/fournisseur.facture.class.php',
+				'lib' => '/core/lib/fourn.lib.php', 'head' => 'facturefourn_prepare_head',
+				'picto' => 'bill', 'banner' => 'ref', 'label' => 'SupplierInvoice',
+				'feature' => 'fournisseur', 'share' => 'facture_fourn', 'feature2' => 'facture', 'keyfield' => 'fk_soc',
+				'tab' => 'supplier_invoice',
+			),
+			'supplier_proposal' => array(
+				'class' => 'SupplierProposal', 'file' => '/supplier_proposal/class/supplier_proposal.class.php',
+				'lib' => '/core/lib/supplier_proposal.lib.php', 'head' => 'supplier_proposal_prepare_head',
+				'picto' => 'supplier_proposal', 'banner' => 'ref', 'label' => 'SupplierProposal',
+				'feature' => 'supplier_proposal', 'share' => '', 'feature2' => '', 'keyfield' => 'fk_soc',
+				'tab' => 'supplier_proposal',
+			),
+			'shipping' => array(
+				'class' => 'Expedition', 'file' => '/expedition/class/expedition.class.php',
+				'lib' => '/core/lib/sendings.lib.php', 'head' => 'shipping_prepare_head',
+				'picto' => 'shipment', 'banner' => 'ref', 'label' => 'Shipment',
+				'feature' => 'expedition', 'share' => '', 'feature2' => '', 'keyfield' => 'fk_soc',
+				'tab' => 'delivery',
+			),
+			'contrat' => array(
+				'class' => 'Contrat', 'file' => '/contrat/class/contrat.class.php',
+				'lib' => '/core/lib/contract.lib.php', 'head' => 'contract_prepare_head',
+				'picto' => 'contract', 'banner' => 'ref', 'label' => 'Contract',
+				'feature' => 'contrat', 'share' => '', 'feature2' => '', 'keyfield' => 'fk_soc',
+				'tab' => 'contract',
+			),
+			'ticket' => array(
+				'class' => 'Ticket', 'file' => '/ticket/class/ticket.class.php',
+				'lib' => '/core/lib/ticket.lib.php', 'head' => 'ticket_prepare_head',
+				'picto' => 'ticket', 'banner' => 'ref', 'label' => 'Ticket',
+				'feature' => 'ticket', 'share' => '', 'feature2' => '', 'keyfield' => 'fk_soc',
+				'tab' => 'ticket',
+			),
+			'fichinter' => array(
+				'class' => 'Fichinter', 'file' => '/fichinter/class/fichinter.class.php',
+				'lib' => '/core/lib/fichinter.lib.php', 'head' => 'fichinter_prepare_head',
+				'picto' => 'intervention', 'banner' => 'ref', 'label' => 'Intervention',
+				'feature' => 'ficheinter', 'share' => 'fichinter', 'feature2' => '', 'keyfield' => 'fk_soc',
+				'tab' => 'intervention',
+			),
+			'adherent' => array(
+				'class' => 'Adherent', 'file' => '/adherents/class/adherent.class.php',
+				'lib' => '/core/lib/member.lib.php', 'head' => 'member_prepare_head',
+				'picto' => 'member', 'banner' => 'ref', 'label' => 'Member',
+				'feature' => 'adherent', 'share' => '', 'feature2' => '', 'keyfield' => 'socid',
+				'tab' => 'member',
+			),
+			'user' => array(
+				'class' => 'User', 'file' => '/user/class/user.class.php',
+				'lib' => '/core/lib/usergroups.lib.php', 'head' => 'user_prepare_head',
+				'picto' => 'user', 'banner' => 'login', 'label' => 'User',
+				'feature' => 'user', 'share' => 'user', 'feature2' => 'user', 'keyfield' => 'fk_soc',
+				'tab' => 'user',
+			),
+		);
+	}
+
+	/**
+	 * Description d'un type d'objet, ou null s'il n'en porte pas d'onglet.
+	 *
+	 * @param  string     $objecttype element_type
+	 * @return array|null             Description, ou null
+	 */
+	public static function objectType($objecttype)
+	{
+		$types = self::objectTypes();
+		return isset($types[$objecttype]) ? $types[$objecttype] : null;
+	}
+
+	/**
+	 * Colonnes du tableau des échanges, dans l'ordre.
+	 *
+	 * Une colonne = une clé, un titre et la façon d'en tirer une cellule. Les
+	 * deux entrées (liste générale et onglet d'une fiche) choisissent leurs
+	 * colonnes dans CETTE table au lieu de réécrire un tableau chacune.
+	 *
+	 * @return array clé => ['label' => clé de traduction, 'class' => classe CSS]
+	 */
+	public static function columns()
+	{
+		return array(
+			'date'     => array('label' => 'Date', 'class' => 'nowraponall'),
+			'channel'  => array('label' => 'MMIExchangeChannel', 'class' => 'nowraponall'),
+			'way'      => array('label' => '', 'class' => 'center'),
+			'peer'     => array('label' => 'MMIExchangePeer', 'class' => 'tdoverflowmax200'),
+			'subject'  => array('label' => 'Subject', 'class' => 'tdoverflowmax300'),
+			'links'    => array('label' => 'MMIMailLinkedTo', 'class' => 'tdoverflowmax300'),
+			'location' => array('label' => 'MMIMailLocation', 'class' => 'opacitymedium small tdoverflowmax200'),
+			'size'     => array('label' => 'Size', 'class' => 'right opacitymedium small'),
+		);
+	}
+
+	/** Colonnes de l'onglet d'une fiche : le canal compte, la taille non. */
+	const COLUMNS_TAB = array('date', 'channel', 'way', 'peer', 'subject', 'links', 'location');
+	/** Colonnes de la liste générale : la taille compte, le canal est toujours « email ». */
+	const COLUMNS_LIST = array('date', 'way', 'peer', 'subject', 'links', 'location', 'size');
+
+	/**
+	 * Une cellule. Pure : elle ne lit que la ligne qu'on lui donne.
+	 *
+	 * @param  string $column Clé de colonne
+	 * @param  array  $row    Ligne d'échange
+	 * @return string         Contenu HTML de la cellule
+	 */
+	public static function cell($column, $row)
 	{
 		global $langs;
 
-		$channels = self::channels();
+		switch ($column) {
+			case 'date':
+				return empty($row['date']) ? '' : dol_print_date((int) $row['date'], 'dayhour');
+			case 'channel':
+				$channels = self::channels();
+				$key = isset($row['channel']) ? $row['channel'] : '';
+				return isset($channels[$key])
+					? $channels[$key]['icon'].' '.$langs->trans($channels[$key]['label'])
+					: dol_escape_htmltag((string) $key);
+			case 'way':
+				return (isset($row['direction']) && $row['direction'] === 'out')
+					? '<span class="badge badge-status4 badge-status" title="'.$langs->trans("MMIMailSent").'">↗</span>'
+					: '<span class="badge badge-status1 badge-status" title="'.$langs->trans("MMIMailReceived").'">↘</span>';
+			case 'peer':
+				return isset($row['peer']) ? (string) $row['peer'] : '';
+			case 'subject':
+				$subject = (string) (isset($row['subject']) ? $row['subject'] : '');
+				if ($subject === '') {
+					$subject = $langs->trans("MMIMailNoSubject");
+				}
+				$url = (string) (isset($row['url']) ? $row['url'] : '');
+				$out = ($url !== '') ? '<a href="'.$url.'">'.$subject.'</a>' : $subject;
+				if (!empty($row['badges'])) {
+					$out .= ' '.$row['badges'];
+				}
+				$excerpt = (string) (isset($row['excerpt']) ? $row['excerpt'] : '');
+				if ($excerpt !== '') {
+					// Un aperçu tient sur une ligne : on compacte les sauts de
+					// ligne AVANT de tronquer, sinon l'extrait s'arrête sur un
+					// blanc. Et l'échappement ne doit pas rendre les retours à
+					// la ligne en « \n » littéraux (troisième paramètre à 1).
+					$excerpt = trim(preg_replace('/\s+/u', ' ', $excerpt));
+					$out .= '<br><span class="opacitymedium small">'
+						.dol_escape_htmltag(dol_trunc($excerpt, 140), 0, 1).'</span>';
+				}
+				return $out;
+			case 'links':
+				return isset($row['links']) ? (string) $row['links'] : '';
+			case 'location':
+				return dol_escape_htmltag((string) (isset($row['location']) ? $row['location'] : ''));
+			case 'size':
+				return isset($row['size']) ? (string) $row['size'] : '';
+		}
+		return '';
+	}
+
+	/**
+	 * Rend le tableau des échanges. LE rendu — il n'y en a pas d'autre.
+	 *
+	 * @param  array $rows    Lignes produites par exchange_rows() ou équivalent
+	 * @param  array $options 'columns' => liste de colonnes, 'empty' => texte si vide
+	 * @return string         Code HTML
+	 */
+	public static function render($rows, $options = array())
+	{
+		global $langs;
+
+		$defs = self::columns();
+		$columns = array();
+		foreach ((array) (!empty($options['columns']) ? $options['columns'] : self::COLUMNS_TAB) as $c) {
+			if (isset($defs[$c])) {
+				$columns[$c] = $defs[$c];
+			}
+		}
+		if (empty($columns)) {
+			$columns = array_intersect_key($defs, array_flip(self::COLUMNS_TAB));
+		}
 
 		$out = '<div class="div-table-responsive"><table class="tagtable liste">';
 		$out .= '<tr class="liste_titre">';
-		$out .= '<th>'.$langs->trans("Date").'</th>';
-		$out .= '<th>'.$langs->trans("MMIExchangeChannel").'</th>';
-		$out .= '<th></th>';
-		$out .= '<th>'.$langs->trans("MMIExchangePeer").'</th>';
-		$out .= '<th>'.$langs->trans("Subject").'</th>';
-		$out .= '<th>'.$langs->trans("MMIMailLinkedTo").'</th>';
-		$out .= '<th>'.$langs->trans("MMIMailLocation").'</th>';
+		foreach ($columns as $def) {
+			$out .= '<th'.($def['class'] === 'right opacitymedium small' ? ' class="right"' : '').'>'
+				.($def['label'] !== '' ? $langs->trans($def['label']) : '').'</th>';
+		}
 		$out .= '</tr>';
 
 		if (empty($rows)) {
-			$out .= '<tr class="oddeven"><td colspan="7" class="opacitymedium center">'.$langs->trans("MMIExchangeNone").'</td></tr>';
+			$vide = !empty($options['empty']) ? $options['empty'] : $langs->trans("MMIExchangeNone");
+			$out .= '<tr class="oddeven"><td colspan="'.count($columns).'" class="opacitymedium center">'
+				.$vide.'</td></tr>';
 		}
 
-		foreach ($rows as $row) {
-			$channel = isset($channels[$row['channel']]) ? $channels[$row['channel']] : null;
+		foreach ((array) $rows as $row) {
 			$out .= '<tr class="oddeven">';
-			$out .= '<td class="nowraponall">'.dol_print_date((int) $row['date'], 'dayhour').'</td>';
-			$out .= '<td class="nowraponall">'.($channel ? $channel['icon'].' '.$langs->trans($channel['label']) : dol_escape_htmltag($row['channel'])).'</td>';
-			$out .= '<td class="center">'.($row['direction'] === 'out'
-				? '<span class="badge badge-status4 badge-status" title="'.$langs->trans("MMIMailSent").'">↗</span>'
-				: '<span class="badge badge-status1 badge-status" title="'.$langs->trans("MMIMailReceived").'">↘</span>').'</td>';
-			$out .= '<td class="tdoverflowmax200">'.$row['peer'].'</td>';
-			$out .= '<td class="tdoverflowmax300">';
-			if ($row['url'] !== '') {
-				$out .= '<a href="'.$row['url'].'">'.($row['subject'] !== '' ? $row['subject'] : $langs->trans("MMIMailNoSubject")).'</a>';
-			} else {
-				$out .= ($row['subject'] !== '' ? $row['subject'] : $langs->trans("MMIMailNoSubject"));
+			foreach ($columns as $key => $def) {
+				$out .= '<td class="'.$def['class'].'">'.self::cell($key, $row).'</td>';
 			}
-			$out .= ' '.$row['badges'];
-			if ($row['excerpt'] !== '') {
-				// Un aperçu tient sur une ligne : on compacte les sauts de ligne
-				// AVANT de tronquer, sinon l'extrait s'arrête sur un blanc. Et on
-				// interdit à l'échappement de rendre les retours à la ligne en
-				// « \n » littéraux (troisième paramètre à 1).
-				$excerpt = trim(preg_replace('/\s+/u', ' ', $row['excerpt']));
-				$out .= '<br><span class="opacitymedium small">'.dol_escape_htmltag(dol_trunc($excerpt, 140), 0, 1).'</span>';
-			}
-			$out .= '</td>';
-			$out .= '<td class="tdoverflowmax300">'.$row['links'].'</td>';
-			$out .= '<td class="opacitymedium small tdoverflowmax200">'.dol_escape_htmltag($row['location']).'</td>';
 			$out .= '</tr>';
 		}
 

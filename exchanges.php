@@ -6,11 +6,16 @@
 /**
  * \file    htdocs/custom/mmimail/exchanges.php
  * \ingroup mmimail
- * \brief   Onglet « Échanges » des fiches tiers, contact et projet (RM3332).
+ * \brief   Onglet « Échanges » des fiches Dolibarr (RM3332, généralisé RM3377).
  *
  * L'onglet ne connaît aucun canal : il demande leurs lignes aux modules par le
  * hook `addExchangeRows` et les affiche dans l'ordre chronologique. Les emails
  * y arrivent par ce chemin, comme les SMS et les appels à venir.
+ *
+ * Il ne connaît pas davantage les TYPES d'objet : `MmiExchanges::objectTypes()`
+ * dit comment charger une fiche, bâtir son en-tête et vérifier ses droits. Cette
+ * page ne porte donc aucun `if` par type — en ajouter un revient à ajouter une
+ * ligne dans la table, que le descripteur lit au même endroit.
  */
 
 require_once dirname(__FILE__).'/main_load.inc.php';
@@ -20,7 +25,9 @@ dol_include_once('/mmimail/class/mmiexchanges.class.php');
 
 global $conf, $db, $langs, $user, $hookmanager;
 
-$langs->loadLangs(array("mmimail@mmimail", "companies", "mails", "projects"));
+$langs->loadLangs(array("mmimail@mmimail", "companies", "mails", "projects", "propal",
+	"orders", "bills", "contracts", "sendings", "interventions", "members", "ticket",
+	"supplier_proposal", "users"));
 
 if (empty($user->rights->mmimail->message->read) && empty($user->admin)) {
 	accessforbidden();
@@ -32,49 +39,35 @@ $search = GETPOST('search', 'alphanohtml');
 $page = GETPOSTINT('page') > 0 ? GETPOSTINT('page') : 0;
 $limit = $conf->liste_limit;
 
-$supported = array(
-	'societe'   => array('/societe/class/societe.class.php', 'Societe', 'societe', 'societe_lire'),
-	'socpeople' => array('/contact/class/contact.class.php', 'Contact', 'contact', 'contact_lire'),
-	'projet'    => array('/projet/class/project.class.php', 'Project', 'projet', 'projet_lire'),
-);
-if (!isset($supported[$objectType]) || $id <= 0) {
+$type = MmiExchanges::objectType($objectType);
+if ($type === null || $id <= 0) {
 	accessforbidden();
 }
 
-require_once DOL_DOCUMENT_ROOT.$supported[$objectType][0];
-$className = $supported[$objectType][1];
+require_once DOL_DOCUMENT_ROOT.$type['file'];
+$className = $type['class'];
 $object = new $className($db);
 if ($object->fetch($id) <= 0) {
 	accessforbidden();
 }
 
-// Droit de voir la FICHE : on ne montre pas les emails d'un tiers à qui n'a pas
-// accès au tiers lui-même.
-$moduleRight = $supported[$objectType][2];
-if (empty($user->rights->$moduleRight->lire) && empty($user->admin)) {
+// Droit de voir la FICHE : on ne montre pas les échanges d'un objet à qui n'a pas
+// accès à l'objet lui-même. On délègue à `restrictedArea()` du cœur plutôt que de
+// lire `$user->rights->…` : elle vérifie AUSSI que l'objet est dans le périmètre
+// de l'utilisateur (entité, tiers rattaché), ce qu'une lecture de droit ignore.
+// Mode 1 : elle rend 0 au lieu d'arrêter le script, on garde la main sur le refus.
+if (!restrictedArea($user, $type['feature'], $object, $type['share'], $type['feature2'],
+		$type['keyfield'], 'rowid', 0, 1)) {
 	accessforbidden();
 }
 
 llxHeader('', $langs->trans("MMIExchangeTabTitle"), '');
 
-// En-tête de fiche standard, pour rester dans l'écran d'origine
-$head = array();
-if ($objectType === 'societe') {
-	require_once DOL_DOCUMENT_ROOT.'/core/lib/company.lib.php';
-	$head = societe_prepare_head($object);
-	print dol_get_fiche_head($head, 'mmimail', $langs->trans("ThirdParty"), -1, 'company');
-	dol_banner_tab($object, 'socid', '', 1);
-} elseif ($objectType === 'socpeople') {
-	require_once DOL_DOCUMENT_ROOT.'/core/lib/contact.lib.php';
-	$head = contact_prepare_head($object);
-	print dol_get_fiche_head($head, 'mmimail', $langs->trans("Contact"), -1, 'contact');
-	dol_banner_tab($object, 'id', '', 1);
-} else {
-	require_once DOL_DOCUMENT_ROOT.'/core/lib/project.lib.php';
-	$head = project_prepare_head($object);
-	print dol_get_fiche_head($head, 'mmimail', $langs->trans("Project"), -1, 'project');
-	dol_banner_tab($object, 'ref', '', 1);
-}
+// En-tête de fiche standard, pour rester dans l'écran d'origine.
+require_once DOL_DOCUMENT_ROOT.$type['lib'];
+$head = call_user_func($type['head'], $object);
+print dol_get_fiche_head($head, 'mmimail', $langs->trans($type['label']), -1, $type['picto']);
+dol_banner_tab($object, $type['banner'], '', 1);
 print '<div class="underbanner clearboth"></div>';
 
 print '<br>';
@@ -100,7 +93,7 @@ print '<input type="submit" class="button small" value="'.$langs->trans("Search"
 print ' <span class="opacitymedium">'.$langs->trans("MMIExchangeCount", count($rows)).'</span>';
 print '</form><br>';
 
-print MmiExchanges::render($rows);
+print MmiExchanges::render($rows, array('columns' => MmiExchanges::COLUMNS_TAB));
 
 print dol_get_fiche_end();
 

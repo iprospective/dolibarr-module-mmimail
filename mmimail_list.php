@@ -56,6 +56,7 @@ print_barre_liste($title, $page, $_SERVER["PHP_SELF"], '', '', '', '', $nbtotal,
 // --- Filtres
 $accounts = (new MmimailAccount($db))->fetchAll();
 dol_include_once('/mmimail/class/mmimailacl.class.php');
+dol_include_once('/mmimail/class/mmiexchanges.class.php');
 $acl = new MmimailAcl($db);
 $allowed = $acl->allowedAccounts($user);
 
@@ -81,40 +82,30 @@ if ($search !== '' || $accountFilter || $direction !== '') {
 }
 print '</div></form><br>';
 
-print '<div class="div-table-responsive">';
-print '<table class="tagtable liste">';
-print '<tr class="liste_titre">';
-print '<th>'.$langs->trans("Date").'</th>';
-print '<th></th>';
-print '<th>'.$langs->trans("MMIMailFrom").'</th>';
-print '<th>'.$langs->trans("Subject").'</th>';
-print '<th>'.$langs->trans("MMIMailLinkedTo").'</th>';
-print '<th>'.$langs->trans("MMIMailLocation").'</th>';
-print '<th class="right">'.$langs->trans("Size").'</th>';
-print '</tr>';
-
-$nb = 0;
+// Les lignes prennent la forme commune des échanges, puis c'est LE rendu du socle
+// qui les affiche — le même que l'onglet d'une fiche. Deux tableaux écrits à la
+// main auraient divergé à la première colonne ajoutée (RM3377).
+$rows = array();
 while ($resql && ($obj = $db->fetch_object($resql))) {
-	$nb++;
-	$url = dol_buildpath('/mmimail/mmimail_view.php', 1).'?id='.$obj->rowid;
-	print '<tr class="oddeven">';
-	print '<td class="nowraponall">'.dol_print_date($db->jdate($obj->date_msg), 'dayhour').'</td>';
-	print '<td class="center">'.mmimailDirectionBadge($obj->direction).'</td>';
-	print '<td class="tdoverflowmax200" title="'.dol_escape_htmltag((string) $obj->sender_email).'">';
-	print mmimailPeerLink($db, (int) $obj->fk_sender_address, (string) ($obj->sender_name ?: $obj->sender_email));
-	print '</td>';
-	print '<td class="tdoverflowmax300"><a href="'.$url.'">';
-	print dol_escape_htmltag((string) ($obj->subject !== '' ? $obj->subject : '('.$langs->trans("NoSubject").')'));
-	print '</a>'.($obj->has_attachments ? ' <span title="'.$langs->trans("MMIMailHasAttachment").'">📎</span>' : '').'</td>';
-	print '<td class="tdoverflowmax300">'.mmimailLinksToHtml($db, (int) $obj->rowid).'</td>';
-	print '<td class="tdoverflowmax200 opacitymedium small">'.dol_escape_htmltag(mmimailLocationLabel($db, (int) $obj->rowid, $user)).'</td>';
-	print '<td class="right opacitymedium small">'.mmimailHumanSize((int) $obj->size_bytes).'</td>';
-	print '</tr>';
+	$rows[] = array(
+		'date'      => $db->jdate($obj->date_msg),
+		'channel'   => 'email',
+		'direction' => $obj->direction,
+		'peer'      => mmimailPeerLink($db, (int) $obj->fk_sender_address, (string) ($obj->sender_name ?: $obj->sender_email)),
+		'subject'   => dol_escape_htmltag((string) $obj->subject),
+		'excerpt'   => '',
+		'url'       => dol_buildpath('/mmimail/mmimail_view.php', 1).'?id='.(int) $obj->rowid,
+		'badges'    => (!empty($obj->has_attachments) ? '<span title="'.$langs->trans("MMIMailHasAttachment").'">📎</span>' : ''),
+		'links'     => mmimailLinksToHtml($db, (int) $obj->rowid),
+		'location'  => mmimailLocationLabel($db, (int) $obj->rowid, $user),
+		'size'      => mmimailHumanSize((int) $obj->size_bytes),
+	);
 }
-if ($nb === 0) {
-	print '<tr class="oddeven"><td colspan="7" class="opacitymedium center">'.$langs->trans("MMIMailNoMessage").'</td></tr>';
-}
-print '</table></div>';
+
+print MmiExchanges::render($rows, array(
+	'columns' => MmiExchanges::COLUMNS_LIST,
+	'empty'   => $langs->trans("MMIMailNoMessage"),
+));
 
 llxFooter();
 $db->close();
