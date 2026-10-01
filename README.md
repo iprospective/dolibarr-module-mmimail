@@ -60,3 +60,35 @@ MMIMAIL_IMAP_PASSWORD=… php8.3 test/live/collect-sample.php \
 
 Le mot de passe passe par l'environnement, jamais en argument : il resterait
 sinon dans l'historique du shell et dans la liste des processus.
+
+## Mise à jour du module — resynchroniser le descripteur
+
+Dolibarr n'écrit `MAIN_MODULE_MMIMAIL_TABS_*` et `MAIN_MODULE_MMIMAIL_HOOKS` qu'à
+l'**activation** du module. Tout ce que le descripteur gagne ensuite — un onglet
+renommé, une page déplacée, un contexte de hook — ne redescend jamais en base : le
+module continue de tourner avec la configuration du jour de son activation, sans
+que rien ne le signale.
+
+C'est arrivé (RM3375) : les trois onglets pointaient vers `mmimail_tab.php`,
+supprimée depuis son renommage en `exchanges.php`, et `..._HOOKS` valait `[]`
+alors que le descripteur déclare trois contextes — donc ni la liste des échanges
+ni la reprise des envois n'étaient appelées.
+
+**Après tout déploiement qui touche `$this->tabs`, `$this->module_parts`, les
+menus ou les droits :**
+
+```bash
+php8.3 scripts/mmimail_refresh_descriptor.php --check    # diagnostic, n'écrit rien
+php8.3 scripts/mmimail_refresh_descriptor.php --apply    # resynchronise
+```
+
+`--check` sort en 1 s'il reste un écart : utilisable tel quel dans une procédure
+de mise en production. Le contrôle vérifie aussi que la page de chaque onglet
+**existe sur le disque** — un onglet dont la chaîne est correcte mais dont la
+page a disparu mène l'utilisateur à une erreur, et c'est précisément ce qui
+s'était produit.
+
+⚠ Ne **pas** désactiver/réactiver le module pour obtenir le même résultat : la
+désactivation supprime les permissions de `llx_user_rights`, et il faudrait
+réattribuer à la main les accès aux boîtes de chaque commercial. Le script ne
+touche que les constantes.
