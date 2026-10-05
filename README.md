@@ -92,3 +92,69 @@ s'était produit.
 désactivation supprime les permissions de `llx_user_rights`, et il faudrait
 réattribuer à la main les accès aux boîtes de chaque commercial. Le script ne
 touche que les constantes.
+
+## Reprendre les emails de l'agenda (RM3347)
+
+L'agenda Dolibarr (`llx_actioncomm`) a servi de dépôt aux emails envoyés par
+l'ERP : **74 051 emails et 148 Mo de notes** accumulés depuis 2022. L'agenda doit
+redevenir un agenda — il garde l'événement, sa date, son sujet et son lien vers
+le devis ou la facture ; le contenu vit dans mmimail.
+
+```bash
+php8.3 scripts/mmimail_import_agenda.php --survey                  # état, n'écrit rien
+php8.3 scripts/mmimail_import_agenda.php --import --all            # SIMULATION
+php8.3 scripts/mmimail_import_agenda.php --import --all --write    # importe
+php8.3 scripts/mmimail_import_agenda.php --purge-notes --all       # simulation
+php8.3 scripts/mmimail_import_agenda.php --purge-notes --all --write
+```
+
+**Pourquoi l'import et pas l'appariement.** On a d'abord cherché à apparier
+l'agenda et les boîtes par Message-ID : **aucun** des 74 051 identifiants ne s'y
+retrouve, même en ignorant les chevrons. Les envois de l'ERP n'ont jamais été
+déposés dans un dossier « Sent » collecté. Il n'y a donc rien à apparier et
+aucun doublon à craindre. L'outil vérifie quand même l'appariement à chaque
+passage : la mesure valait pour ce parc, à cette date, et un module d'envoi
+reconfiguré changerait la réponse.
+
+**Ce que l'import reconstruit** : l'expéditeur et ses destinataires (adresses
+normalisées), le sujet (celui de l'email, pas le libellé préfixé par Dolibarr),
+le corps débarrassé de son HTML, la date, le **trackid lu dans le Message-ID**
+— c'est lui qui rattache l'email à sa propale ou sa facture — et les
+rattachements que portait l'événement (tiers, contact, projet, document).
+
+Ces messages n'ont **aucun emplacement IMAP**, et c'est normal : ils n'existent
+dans aucune boîte. La relecture de l'original et les pièces jointes ne sont donc
+pas disponibles pour eux — seul le texte conservé par l'agenda l'est.
+
+**La purge se défend toute seule**, et il faut la laisser faire :
+
+- elle **refuse de tourner** s'il reste des emails non importés ;
+- elle vérifie, note par note, que le message existe **avec un corps non vide** ;
+- une note dont l'email n'est pas retrouvé n'est **jamais** touchée.
+
+Pour une partie de ces 148 Mo, l'agenda est le seul exemplaire : une purge
+permissive perdrait la donnée sans retour possible. C'est pour cela que les
+trois temps sont séparés et que `--write` est toujours explicite.
+
+**Les exemplaires fusionnés.** 556 événements de ce parc n'ont aucun message à
+leur propre Message-ID, et leur contenu est pourtant bien repris : l'ERP a
+renvoyé le même document quelques minutes plus tard (même devis, même
+destinataire, trois minutes d'écart), et la collecte fusionne ces exemplaires.
+Le relevé les compte **à part** — les ranger dans « à importer » donnait un
+compteur qui ne tombait jamais à zéro, donc une purge bloquée à vie.
+
+**Après la purge, l'espace n'est pas rendu tout de suite.** `llx_actioncomm`
+reste à sa taille sur disque tant que la table n'est pas réorganisée :
+
+```sql
+OPTIMIZE TABLE llx_actioncomm;   -- VERROUILLE la table : en fenêtre de maintenance
+```
+
+À faire en connaissance de cause : sur ce parc la table pèse 1 Go, et
+l'opération bloque l'agenda le temps qu'elle dure.
+
+**Résultat mesuré sur l'environnement de dev (2026-10-05)** : 74 051 emails
+repris (37 166 importés en deux passes, le reste déjà présent), 74 051 notes
+vidées, **148,3 Mo libérés**, et **74 051 événements d'agenda intacts** — aucun
+libellé perdu, 69 294 liens vers un document conservés. Le texte occupe 84 Mo
+dans mmimail au lieu de 148 : le HTML des notes a été retiré.
