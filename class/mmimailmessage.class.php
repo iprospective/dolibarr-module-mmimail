@@ -127,7 +127,7 @@ class MmimailMessage
 	 * @param  array $location fk_account, folder, uidvalidity, uid, flags[]
 	 * @return int            rowid du message (> 0), ou -1 si erreur
 	 */
-	public function store($data, $location)
+	public function store($data, $location = null)
 	{
 		$headers = $data['headers'];
 		$messageid = $headers['message_id'];
@@ -165,7 +165,12 @@ class MmimailMessage
 			}
 		}
 
-		if ($this->upsertLocation($id, $location) < 0) {
+		// `$location` à null : le message existe sans exemplaire dans une boîte
+		// collectée. C'est le cas des envois repris de l'agenda (RM3347), qui
+		// n'ont jamais été déposés en IMAP — mesuré : aucun des 74 051
+		// Message-ID de l'agenda ne se retrouve dans les boîtes. L'absence
+		// d'emplacement est un état légitime, déjà géré à l'affichage.
+		if ($location !== null && $this->upsertLocation($id, $location) < 0) {
 			$this->db->rollback();
 			return -1;
 		}

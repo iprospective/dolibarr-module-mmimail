@@ -1,0 +1,157 @@
+<?php
+/* Copyright (C) 2026 MMI Mathieu Moulin iProspective <contact@iprospective.fr>
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/**
+ * \file    htdocs/custom/mmimail/test/cases/agenda.test.php
+ * \ingroup mmimail
+ * \brief   Reprise des emails de l'agenda vers mmimail (RM3347).
+ *
+ * Deux choses à prouver, et la seconde est la plus importante :
+ *   1. l'import reconstruit un message fidèle depuis un événement d'agenda ;
+ *   2. la purge ne vide JAMAIS une note dont l'email n'est pas sûrement repris.
+ *
+ * 148 Mo de notes sont en jeu, et pour une partie d'entre elles l'agenda est le
+ * seul exemplaire : une purge trop permissive perd la donnée sans retour.
+ */
+
+global $db, $user;
+
+$root = dirname(dirname(dirname(__FILE__)));
+require_once $root.'/class/mmimailagenda.class.php';
+
+MmimailTestRun::group('Reprise de l\'agenda — règle de purge');
+
+// La règle de sûreté, cas par cas. C'est elle qui protège les 148 Mo.
+MmimailTestRun::ok(!MmimailAgenda::purgeIsSafe(500, 0, 0),
+	'note pleine, AUCUN message en face : on ne touche à rien');
+MmimailTestRun::ok(!MmimailAgenda::purgeIsSafe(500, 42, 0),
+	'note pleine, message présent mais corps VIDE : on ne touche à rien');
+MmimailTestRun::ok(MmimailAgenda::purgeIsSafe(500, 42, 480),
+	'note pleine, message avec corps : on peut vider');
+MmimailTestRun::ok(MmimailAgenda::purgeIsSafe(0, 42, 0),
+	'note déjà vide et message présent : rien à perdre');
+MmimailTestRun::ok(!MmimailAgenda::purgeIsSafe(0, 0, 0),
+	'note vide SANS message : on ne touche pas — l\'événement n\'est pas repris');
+MmimailTestRun::ok(MmimailAgenda::purgeIsSafe(500, 42, 1),
+	'un corps plus court suffit : le texte est nettoyé à l\'import (HTML retiré)');
+
+MmimailTestRun::group('Reprise de l\'agenda — types d\'objet');
+
+// Dolibarr n'écrit pas les mêmes noms que nous : une traduction fausse
+// rattacherait un email au mauvais document.
+MmimailTestRun::same('propal', MmimailAgenda::normalizeElementType('propal'), 'propal');
+MmimailTestRun::same('commande', MmimailAgenda::normalizeElementType('order'), 'order → commande');
+MmimailTestRun::same('facture', MmimailAgenda::normalizeElementType('invoice'), 'invoice → facture');
+MmimailTestRun::same('invoice_supplier', MmimailAgenda::normalizeElementType('facture_fourn'),
+	'facture_fourn → invoice_supplier');
+MmimailTestRun::same('order_supplier', MmimailAgenda::normalizeElementType('commande_fournisseur'),
+	'commande_fournisseur → order_supplier');
+MmimailTestRun::same('shipping', MmimailAgenda::normalizeElementType('expedition'), 'expedition → shipping');
+MmimailTestRun::same('fichinter', MmimailAgenda::normalizeElementType('intervention'),
+	'intervention → fichinter');
+MmimailTestRun::same('societe', MmimailAgenda::normalizeElementType('thirdparty'), 'thirdparty → societe');
+MmimailTestRun::same('socpeople', MmimailAgenda::normalizeElementType('contact'), 'contact → socpeople');
+MmimailTestRun::same('propal', MmimailAgenda::normalizeElementType('PROPAL'), 'la casse n\'importe pas');
+MmimailTestRun::same('propal', MmimailAgenda::normalizeElementType('propal@propal'),
+	'le suffixe de module est ignoré');
+MmimailTestRun::same('', MmimailAgenda::normalizeElementType('truc_inconnu'),
+	'un type inconnu ne produit AUCUN lien — mieux vaut rien qu\'un lien faux');
+MmimailTestRun::same('', MmimailAgenda::normalizeElementType(''), 'un type vide non plus');
+
+MmimailTestRun::group('Reprise de l\'agenda — reconstruction du message');
+
+$ev = array(
+	'id' => 1234,
+	'datep' => '2026-03-15 10:30:00',
+	'label' => 'Envoi mail : Votre devis',
+	'note' => '<p>Bonjour,</p><p>Veuillez trouver votre devis.</p><p>Cordialement</p>',
+	'email_msgid' => '1768322878.phpmail-dolibarr-pro44283@exemple',
+	'email_subject' => 'Votre proposition PR2602-000123',
+	'email_from' => 'Claire <claire@exemple-interne.fr>',
+	'email_sender' => '',
+	'email_to' => 'Client <client@exemple.fr>, autre@exemple.fr',
+	'email_tocc' => 'compta@exemple-interne.fr',
+	'email_tobcc' => '',
+	'fk_soc' => 77, 'fk_contact' => 88, 'fk_project' => 99,
+	'fk_element' => 44283, 'elementtype' => 'propal',
+);
+$d = MmimailAgenda::buildData($ev);
+
+MmimailTestRun::same('1768322878.phpmail-dolibarr-pro44283@exemple', $d['headers']['message_id'],
+	'le Message-ID est repris tel quel');
+MmimailTestRun::same('out', $d['direction'], 'un envoi de l\'ERP part toujours de nous');
+MmimailTestRun::same('claire@exemple-interne.fr', $d['headers']['from'], 'l\'expéditeur est extrait');
+MmimailTestRun::same('Claire', $d['headers']['from_name'], 'son nom d\'affichage aussi');
+MmimailTestRun::same(2, count($d['headers']['to']), 'les deux destinataires sont lus');
+MmimailTestRun::same('client@exemple.fr', $d['headers']['to'][0]['email'],
+	'sous la forme {email, name} attendue par l\'enregistrement');
+MmimailTestRun::same('Client', $d['headers']['to'][0]['name'], 'avec le nom');
+MmimailTestRun::same(1, count($d['headers']['cc']), 'la copie est lue');
+MmimailTestRun::same(array(), $d['headers']['bcc'], 'une copie cachée vide reste un tableau');
+MmimailTestRun::same('Votre proposition PR2602-000123', $d['headers']['subject'],
+	'le sujet de l\'email prime sur le libellé de l\'événement');
+MmimailTestRun::same('pro44283', $d['headers']['trackid'],
+	'le trackid se lit dans le Message-ID : le document sera retrouvé');
+MmimailTestRun::ok($d['headers']['date'] > 0, 'la date est convertie en horodatage');
+MmimailTestRun::ok(strpos($d['body']['text'], 'Veuillez trouver votre devis') !== false,
+	'le corps est repris');
+MmimailTestRun::ok(strpos($d['body']['text'], '<p>') === false,
+	'le HTML est retiré — la note d\'agenda en contient toujours');
+MmimailTestRun::same('actioncomm', $d['origin'], 'l\'origine est tracée');
+
+// Sans sujet d'email, on retombe sur le libellé NETTOYÉ de son préfixe Dolibarr.
+$ev2 = $ev;
+$ev2['email_subject'] = '';
+$d2 = MmimailAgenda::buildData($ev2);
+MmimailTestRun::same('Votre devis', $d2['headers']['subject'],
+	'sans sujet, le libellé sert, débarrassé de « Envoi mail : »');
+
+// Un événement presque vide ne doit pas faire tomber la construction.
+$d3 = MmimailAgenda::buildData(array('id' => 1, 'email_msgid' => 'x@y'));
+MmimailTestRun::same('x@y', $d3['headers']['message_id'], 'un événement minimal passe');
+MmimailTestRun::same(array(), $d3['headers']['to'], 'sans destinataire : tableau vide');
+MmimailTestRun::same('', $d3['headers']['from'], 'sans expéditeur : chaîne vide');
+MmimailTestRun::same('', $d3['body']['text'], 'sans note : corps vide');
+
+// L'expéditeur peut n'être que dans email_sender.
+$ev4 = $ev;
+$ev4['email_from'] = '';
+$ev4['email_sender'] = 'expediteur@exemple-interne.fr';
+$d4 = MmimailAgenda::buildData($ev4);
+MmimailTestRun::same('expediteur@exemple-interne.fr', $d4['headers']['from'],
+	'à défaut de email_from, email_sender fait l\'expéditeur');
+
+MmimailTestRun::group('Reprise de l\'agenda — isolation des emails');
+
+$agenda = new MmimailAgenda($db);
+$where = $agenda->whereEmails('a');
+MmimailTestRun::ok(strpos($where, 'email_msgid') !== false,
+	'les emails sont isolés par leur Message-ID, pas par le code d\'événement');
+MmimailTestRun::ok(strpos($where, 'a.') === 0, 'la condition respecte l\'alias donné');
+
+// Le relevé tourne sur la vraie base et rend des compteurs cohérents.
+$s = $agenda->survey();
+foreach (array('total', 'matched', 'to_import', 'imported', 'notes_bytes') as $k) {
+	MmimailTestRun::ok(isset($s[$k]) && $s[$k] >= 0, 'le relevé porte « '.$k.' »');
+}
+MmimailTestRun::ok($s['to_import'] <= $s['total'],
+	'le reste à importer ne dépasse jamais le total');
+MmimailTestRun::ok($s['matched'] <= $s['total'],
+	'les appariés non plus');
+
+// La simulation ne doit RIEN écrire : on compare les compteurs avant/après.
+$avant = $agenda->survey();
+$r = $agenda->importBatch(3, true);
+$apres = $agenda->survey();
+MmimailTestRun::same($avant['matched'], $apres['matched'],
+	'une simulation d\'import n\'écrit rien');
+MmimailTestRun::ok($r['imported'] >= 0, 'et rend quand même ce qu\'elle aurait fait');
+
+$avantP = $agenda->survey();
+$rp = $agenda->purgeBatch(3, true);
+$apresP = $agenda->survey();
+MmimailTestRun::same($avantP['notes_bytes'], $apresP['notes_bytes'],
+	'une simulation de purge ne vide aucune note');
+MmimailTestRun::ok(isset($rp['freed_bytes']), 'et chiffre ce qu\'elle libérerait');
