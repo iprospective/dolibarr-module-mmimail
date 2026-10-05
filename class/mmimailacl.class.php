@@ -97,14 +97,28 @@ class MmimailAcl
 	 * @param  string $alias Alias de la table des emplacements
 	 * @return string        Condition SQL, préfixée de « AND »
 	 */
-	public function sqlFilter(User $user, $alias = 'l')
+	public function sqlFilter(User $user, $alias = 'l', $allowNoLocation = true)
 	{
+		// Un message SANS emplacement n'appartient à aucune boîte : ce sont les
+		// envois de l'ERP repris de l'agenda (RM3347), qui n'ont jamais été
+		// déposés dans un dossier IMAP. Les écarter, c'est les rendre
+		// invisibles à TOUT LE MONDE — y compris à l'administrateur — alors
+		// qu'ils étaient lisibles dans l'agenda par quiconque voyait la fiche.
+		// Le cloisonnement par boîte garde tout son sens : il protège le
+		// courrier des boîtes, pas les envois de l'entreprise.
+		$sansEmplacement = $allowNoLocation ? ' OR '.$alias.'.rowid IS NULL' : '';
+
 		$ids = $this->allowedAccounts($user);
 		if (empty($ids)) {
-			return ' AND 1 = 0';
+			// Aucune boîte autorisée : il reste les messages sans emplacement,
+			// si le droit de lecture du module est là.
+			$peutLire = !empty($user->admin) || !empty($user->rights->mmimail->message->read);
+
+			return ($peutLire && $allowNoLocation) ? ' AND ('.$alias.'.rowid IS NULL)' : ' AND 1 = 0';
 		}
 
-		return ' AND '.$alias.'.fk_account IN ('.implode(',', array_map('intval', $ids)).')';
+		return ' AND ('.$alias.'.fk_account IN ('.implode(',', array_map('intval', $ids)).')'
+			.$sansEmplacement.')';
 	}
 
 	/**

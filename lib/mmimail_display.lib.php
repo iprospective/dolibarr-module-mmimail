@@ -26,7 +26,10 @@ function mmimailListSql($db, User $user, $filters = array())
 	$acl = new MmimailAcl($db);
 
 	$sql = " FROM ".MAIN_DB_PREFIX."mmimail_message m";
-	$sql .= " INNER JOIN ".MAIN_DB_PREFIX."mmimail_location l ON l.fk_message = m.rowid";
+	// LEFT, pas INNER : un message sans emplacement IMAP existe (envois repris
+	// de l'agenda, RM3347) et doit rester visible. En INNER, les 74 051 messages
+	// repris disparaissaient de toutes les listes, pour tous les utilisateurs.
+	$sql .= " LEFT JOIN ".MAIN_DB_PREFIX."mmimail_location l ON l.fk_message = m.rowid";
 	$sql .= " LEFT JOIN ".MAIN_DB_PREFIX."mmimail_address a ON a.rowid = m.fk_sender_address";
 	$sql .= " LEFT JOIN ".MAIN_DB_PREFIX."mmimail_body b ON b.fk_message = m.rowid";
 	$sql .= " WHERE 1 = 1";
