@@ -170,3 +170,43 @@ $apresP = $agenda->survey();
 MmimailTestRun::same($avantP['notes_bytes'], $apresP['notes_bytes'],
 	'une simulation de purge ne vide aucune note');
 MmimailTestRun::ok(isset($rp['freed_bytes']), 'et chiffre ce qu\'elle libérerait');
+
+MmimailTestRun::group('Visibilité des messages sans emplacement');
+
+// Le défaut qui a failli passer : avec un INNER JOIN sur les emplacements, les
+// 74 051 messages repris de l'agenda devenaient invisibles pour TOUT LE MONDE,
+// administrateur compris — ils n'appartiennent à aucune boîte IMAP. Le filtre
+// doit les laisser passer, sans pour autant ouvrir le courrier des boîtes.
+require_once $root.'/class/mmimailacl.class.php';
+$acl = new MmimailAcl($db);
+
+$admin = new User($db);
+$admin->fetch(1);
+$admin->getrights();
+$f = $acl->sqlFilter($admin, 'l');
+MmimailTestRun::ok(strpos($f, 'l.rowid IS NULL') !== false,
+	'le filtre laisse passer les messages sans emplacement');
+MmimailTestRun::ok(strpos($f, 'fk_account IN (') !== false,
+	'et continue de borner les boîtes autorisées');
+
+// Le même filtre, en refusant explicitement les sans-emplacement : utile au
+// webmail, qui ne parle QUE de boîtes.
+$f2 = $acl->sqlFilter($admin, 'l', false);
+MmimailTestRun::ok(strpos($f2, 'IS NULL') === false,
+	'on peut exiger un emplacement quand le contexte l\'impose (webmail)');
+
+// Un utilisateur sans aucun droit ne voit rien, sans emplacement ou pas.
+$nobody = new User($db);
+$nobody->id = 0;
+$nobody->admin = 0;
+$nobody->rights = new stdClass();
+$f3 = $acl->sqlFilter($nobody, 'l');
+MmimailTestRun::same(' AND 1 = 0', $f3,
+	'sans droit de lecture ET sans boîte : rien n\'est visible');
+
+// La liste joint les emplacements en LEFT, sinon le filtre ci-dessus ne sert à rien.
+$lib = file_get_contents($root.'/lib/mmimail_display.lib.php');
+MmimailTestRun::ok(strpos($lib, 'LEFT JOIN '.'".MAIN_DB_PREFIX."'.'mmimail_location') !== false,
+	'la liste joint les emplacements en LEFT JOIN');
+MmimailTestRun::ok(strpos($lib, 'INNER JOIN '.'".MAIN_DB_PREFIX."'.'mmimail_location') === false,
+	'et plus en INNER — c\'est ce qui masquait les messages repris');
