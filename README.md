@@ -92,3 +92,46 @@ s'était produit.
 désactivation supprime les permissions de `llx_user_rights`, et il faudrait
 réattribuer à la main les accès aux boîtes de chaque commercial. Le script ne
 touche que les constantes.
+
+## Reprendre les emails de l'agenda (RM3347)
+
+L'agenda Dolibarr (`llx_actioncomm`) a servi de dépôt aux emails envoyés par
+l'ERP : **74 051 emails et 148 Mo de notes** accumulés depuis 2022. L'agenda doit
+redevenir un agenda — il garde l'événement, sa date, son sujet et son lien vers
+le devis ou la facture ; le contenu vit dans mmimail.
+
+```bash
+php8.3 scripts/mmimail_import_agenda.php --survey                  # état, n'écrit rien
+php8.3 scripts/mmimail_import_agenda.php --import --all            # SIMULATION
+php8.3 scripts/mmimail_import_agenda.php --import --all --write    # importe
+php8.3 scripts/mmimail_import_agenda.php --purge-notes --all       # simulation
+php8.3 scripts/mmimail_import_agenda.php --purge-notes --all --write
+```
+
+**Pourquoi l'import et pas l'appariement.** On a d'abord cherché à apparier
+l'agenda et les boîtes par Message-ID : **aucun** des 74 051 identifiants ne s'y
+retrouve, même en ignorant les chevrons. Les envois de l'ERP n'ont jamais été
+déposés dans un dossier « Sent » collecté. Il n'y a donc rien à apparier et
+aucun doublon à craindre. L'outil vérifie quand même l'appariement à chaque
+passage : la mesure valait pour ce parc, à cette date, et un module d'envoi
+reconfiguré changerait la réponse.
+
+**Ce que l'import reconstruit** : l'expéditeur et ses destinataires (adresses
+normalisées), le sujet (celui de l'email, pas le libellé préfixé par Dolibarr),
+le corps débarrassé de son HTML, la date, le **trackid lu dans le Message-ID**
+— c'est lui qui rattache l'email à sa propale ou sa facture — et les
+rattachements que portait l'événement (tiers, contact, projet, document).
+
+Ces messages n'ont **aucun emplacement IMAP**, et c'est normal : ils n'existent
+dans aucune boîte. La relecture de l'original et les pièces jointes ne sont donc
+pas disponibles pour eux — seul le texte conservé par l'agenda l'est.
+
+**La purge se défend toute seule**, et il faut la laisser faire :
+
+- elle **refuse de tourner** s'il reste des emails non importés ;
+- elle vérifie, note par note, que le message existe **avec un corps non vide** ;
+- une note dont l'email n'est pas retrouvé n'est **jamais** touchée.
+
+Pour une partie de ces 148 Mo, l'agenda est le seul exemplaire : une purge
+permissive perdrait la donnée sans retour possible. C'est pour cela que les
+trois temps sont séparés et que `--write` est toujours explicite.
