@@ -104,26 +104,36 @@ if (!$write && !$quiet) {
 
 if (isset($opts['import'])) {
 	print "\n== Import ==\n";
-	$tot = array('read' => 0, 'imported' => 0, 'failed' => 0);
+	$tot = array('read' => 0, 'matched' => 0, 'imported' => 0, 'failed' => 0);
 	$passe = 0;
+	// Le curseur avance avec les lots : actioncomm est lu une seule fois de bout
+	// en bout, au lieu d'être re-scanné à chaque passe.
+	$after = 0;
+	$debut = microtime(true);
 	do {
 		$passe++;
-		$r = $agenda->importBatch($limit, !$write);
+		$r = $agenda->importBatch($limit, !$write, $after);
+		$after = $r['last_id'];
 		$tot['read'] += $r['read'];
+		$tot['matched'] += $r['matched'];
 		$tot['imported'] += $r['imported'];
 		$tot['failed'] += $r['failed'];
-		if (!$quiet && $r['read'] > 0) {
-			print '  lot '.$passe.' : '.$r['imported'].' importé(s)'
-				.($r['failed'] ? ', '.$r['failed'].' en échec' : '')
-				.' (dernier id agenda '.$r['last_id'].")\n";
+		if (!$quiet && $r['read'] > 0 && ($passe % 10 === 1 || !$all)) {
+			$ecoule = max(0.001, microtime(true) - $debut);
+			print '  '.$tot['read'].' lu(s), '.$tot['imported'].' importé(s), '
+				.$tot['matched'].' apparié(s)'
+				.($tot['failed'] ? ', '.$tot['failed'].' en échec' : '')
+				.' — '.round($tot['read'] / $ecoule).'/s'
+				.' (id agenda '.$r['last_id'].")\n";
 		}
-		// En simulation, la requête rendrait toujours le même lot : une passe suffit.
+		// En simulation on ne veut qu'un aperçu : une passe suffit.
 		if (!$write) {
 			break;
 		}
 	} while ($all && $r['read'] >= $limit);
 
 	print '  → '.$tot['imported'].' message(s) '.($write ? 'importé(s)' : 'à importer')
+		.($tot['matched'] ? ', '.$tot['matched'].' déjà présent(s) (rattachements reportés)' : '')
 		.($tot['failed'] ? ', '.$tot['failed'].' en échec' : '')."\n";
 	if ($tot['failed'] && $agenda->error !== '') {
 		print '  dernière erreur : '.$agenda->error."\n";

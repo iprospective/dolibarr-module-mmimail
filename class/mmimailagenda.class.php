@@ -123,20 +123,28 @@ class MmimailAgenda
 	 * @param  bool $dryRun Ne rien écrire
 	 * @return array        Compteurs {read, matched, imported, failed, last_id}
 	 */
-	public function importBatch($limit = 500, $dryRun = false)
+	public function importBatch($limit = 500, $dryRun = false, $afterId = 0)
 	{
 		$P = MAIN_DB_PREFIX;
 		$stats = array('read' => 0, 'matched' => 0, 'imported' => 0,
-			'failed' => 0, 'last_id' => 0);
+			'failed' => 0, 'last_id' => (int) $afterId);
 
-		// On ne reprend que ce qui n'a pas encore d'équivalent : la requête est
-		// donc naturellement reprenable, sans curseur à mémoriser.
+		// Lecture par CURSEUR sur a.id, et AUCUNE jointure.
+		//
+		// La première version joignait mmimail_message pour ne lire que ce qui
+		// restait à faire. Élégant sur le papier, quadratique en vrai : chaque
+		// lot re-scannait les précédents, et `actioncomm.email_msgid` n'est pas
+		// indexé (c'est une table du cœur, on n'y touche pas). Mesuré : les 500
+		// premiers en 2 s, puis de plus en plus lent — 49 % en vingt minutes.
+		//
+		// Ici, actioncomm est lu séquentiellement par sa clé primaire, et
+		// l'existence de chaque message est vérifiée par `message_id`, qui EST
+		// indexé. Coût linéaire, sans modifier le schéma de Dolibarr.
 		$sql = "SELECT a.id, a.datep, a.label, a.note, a.email_msgid, a.email_subject,";
 		$sql .= " a.email_from, a.email_sender, a.email_to, a.email_tocc, a.email_tobcc,";
 		$sql .= " a.fk_soc, a.fk_contact, a.fk_project, a.fk_element, a.elementtype, a.fk_user_author";
 		$sql .= " FROM ".$P."actioncomm a";
-		$sql .= " LEFT JOIN ".$P."mmimail_message m ON m.message_id = a.email_msgid";
-		$sql .= " WHERE ".$this->whereEmails('a')." AND m.rowid IS NULL";
+		$sql .= " WHERE ".$this->whereEmails('a')." AND a.id > ".(int) $afterId;
 		$sql .= " ORDER BY a.id ASC";
 		$sql .= $this->db->plimit((int) $limit, 0);
 
@@ -151,9 +159,22 @@ class MmimailAgenda
 			$rows[] = $obj;
 		}
 
+		$message = new MmimailMessage($this->db);
 		foreach ($rows as $obj) {
 			$stats['read']++;
 			$stats['last_id'] = (int) $obj->id;
+
+			// Déjà connu ? Alors il est apparié, pas à importer : on se contente
+			// de reporter les rattachements que l'agenda connaissait.
+			$existing = $message->fetchIdByMessageId((string) $obj->email_msgid);
+			if ($existing > 0) {
+				$stats['matched']++;
+				if (!$dryRun) {
+					$this->linkOrigins($existing, $obj);
+				}
+				continue;
+			}
+
 			if ($dryRun) {
 				$stats['imported']++;
 				continue;
