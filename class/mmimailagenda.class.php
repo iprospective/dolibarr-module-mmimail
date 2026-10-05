@@ -49,6 +49,14 @@ class MmimailAgenda
 	public $stats = array();
 
 	/**
+	 * Au-delà, le relevé ne cherche plus les exemplaires fusionnés un par un.
+	 * C'est un relevé : il doit rester instantané. Sur ce parc le reliquat est
+	 * de quelques centaines ; s'il explosait, c'est l'import qu'il faut lancer,
+	 * pas un balayage de plus.
+	 */
+	const MERGED_SCAN_MAX = 5000;
+
+	/**
 	 * Constructeur
 	 *
 	 * @param DoliDB $db Database handler
@@ -68,7 +76,7 @@ class MmimailAgenda
 	public function survey()
 	{
 		$P = MAIN_DB_PREFIX;
-		$out = array('total' => 0, 'matched' => 0, 'to_import' => 0,
+		$out = array('total' => 0, 'matched' => 0, 'merged' => 0, 'to_import' => 0,
 			'imported' => 0, 'notes_bytes' => 0);
 
 		$sql = "SELECT COUNT(*) n, COALESCE(SUM(LENGTH(COALESCE(a.note, ''))), 0) b";
@@ -78,12 +86,30 @@ class MmimailAgenda
 			$out['notes_bytes'] = (int) $o->b;
 		}
 
-		// Appariés : le Message-ID existe déjà dans mmimail.
+		// Appariés par Message-ID : le gros du compte, en une requête indexée.
 		$sql = "SELECT COUNT(*) n FROM ".$P."actioncomm a";
 		$sql .= " INNER JOIN ".$P."mmimail_message m ON m.message_id = a.email_msgid";
 		$sql .= " WHERE ".$this->whereEmails('a');
 		if ($o = $this->one($sql)) {
 			$out['matched'] = (int) $o->n;
+		}
+
+		// Puis, SEULEMENT sur le reliquat, la résolution par empreinte. Ce sont
+		// les exemplaires fusionnés à la collecte : leur contenu est repris,
+		// sous un autre Message-ID. Les compter « à importer » ferait un
+		// compteur qui ne tombe jamais à zéro — et une purge bloquée à vie.
+		$out['merged'] = 0;
+		$reste = $out['total'] - $out['matched'];
+		if ($reste > 0 && $reste <= self::MERGED_SCAN_MAX) {
+			$sql = "SELECT a.* FROM ".$P."actioncomm a";
+			$sql .= " LEFT JOIN ".$P."mmimail_message m ON m.message_id = a.email_msgid";
+			$sql .= " WHERE ".$this->whereEmails('a')." AND m.rowid IS NULL";
+			$resql = $this->db->query($sql);
+			while ($resql && ($obj = $this->db->fetch_object($resql))) {
+				if ($this->resolveMessageFor($obj) > 0) {
+					$out['merged']++;
+				}
+			}
 		}
 
 		// Déjà importés par ce même outil (le lien est posé à l'insertion).
@@ -94,7 +120,7 @@ class MmimailAgenda
 			$out['imported'] = (int) $o->n;
 		}
 
-		$out['to_import'] = max(0, $out['total'] - $out['matched']);
+		$out['to_import'] = max(0, $out['total'] - $out['matched'] - $out['merged']);
 
 		return $out;
 	}
@@ -112,6 +138,46 @@ class MmimailAgenda
 	public function whereEmails($alias = 'a')
 	{
 		return $alias.".email_msgid IS NOT NULL AND ".$alias.".email_msgid <> ''";
+	}
+
+	/**
+	 * Le message mmimail qui correspond à cet événement d'agenda, ou 0.
+	 *
+	 * Deux voies, dans cet ordre, et la seconde n'est pas un raffinement :
+	 *
+	 *   1. le **Message-ID**, qui est l'identité du message ;
+	 *   2. l'**empreinte** (expéditeur + destinataires + sujet, à cinq minutes
+	 *      près), parce que l'ERP a parfois renvoyé le même document deux fois
+	 *      de suite — même devis, même destinataire, trois minutes d'écart.
+	 *      La collecte fusionne ces exemplaires : le second événement d'agenda
+	 *      n'a donc AUCUN message à son propre Message-ID, et pourtant son
+	 *      contenu est bien repris.
+	 *
+	 * Sans la seconde voie, 556 événements restaient éternellement « à
+	 * importer » sur ce parc, le compteur ne tombait jamais à zéro, et la purge
+	 * refusait de tourner pour toujours.
+	 *
+	 * @param  object $obj Ligne d'actioncomm
+	 * @return int         rowid du message, ou 0
+	 */
+	public function resolveMessageFor($obj)
+	{
+		$msgid = isset($obj->email_msgid) ? (string) $obj->email_msgid : '';
+		if ($msgid === '') {
+			return 0;
+		}
+		$message = new MmimailMessage($this->db);
+		$id = $message->fetchIdByMessageId($msgid);
+		if ($id > 0) {
+			return $id;
+		}
+
+		$d = self::buildData($obj);
+		$h = $d['headers'];
+		$key = MmimailMessage::dedupKey($h['from'],
+			array_merge((array) $h['to'], (array) $h['cc']), $h['subject'], $h['date']);
+
+		return (int) $message->findDuplicate($key, $h['date']);
 	}
 
 	// ──────────────────────────── import ───────────────────────────────────
@@ -165,8 +231,10 @@ class MmimailAgenda
 			$stats['last_id'] = (int) $obj->id;
 
 			// Déjà connu ? Alors il est apparié, pas à importer : on se contente
-			// de reporter les rattachements que l'agenda connaissait.
-			$existing = $message->fetchIdByMessageId((string) $obj->email_msgid);
+			// de reporter les rattachements que l'agenda connaissait. La
+			// résolution passe par l'empreinte quand le Message-ID ne suffit
+			// pas — cas du même document renvoyé quelques minutes plus tard.
+			$existing = $this->resolveMessageFor($obj);
 			if ($existing > 0) {
 				$stats['matched']++;
 				if (!$dryRun) {
@@ -477,7 +545,7 @@ class MmimailAgenda
 		$P = MAIN_DB_PREFIX;
 		$stats = array('read' => 0, 'purged' => 0, 'skipped' => 0, 'freed_bytes' => 0);
 
-		$sql = "SELECT a.id, LENGTH(COALESCE(a.note, '')) note_len,";
+		$sql = "SELECT a.*, LENGTH(COALESCE(a.note, '')) note_len,";
 		$sql .= " m.rowid fk_message, LENGTH(COALESCE(b.body_text, '')) body_len";
 		$sql .= " FROM ".$P."actioncomm a";
 		$sql .= " LEFT JOIN ".$P."mmimail_message m ON m.message_id = a.email_msgid";
@@ -498,7 +566,16 @@ class MmimailAgenda
 
 		foreach ($rows as $o) {
 			$stats['read']++;
-			if (!self::purgeIsSafe((int) $o->note_len, (int) $o->fk_message, (int) $o->body_len)) {
+			$fk = (int) $o->fk_message;
+			$bodyLen = (int) $o->body_len;
+			if ($fk <= 0) {
+				// Pas de message à ce Message-ID : peut-être un exemplaire
+				// fusionné à la collecte. On le résout avant de conclure — mais
+				// on ne vide toujours que si un corps est bien en face.
+				$fk = $this->resolveMessageFor($o);
+				$bodyLen = $fk > 0 ? $this->bodyLength($fk) : 0;
+			}
+			if (!self::purgeIsSafe((int) $o->note_len, $fk, $bodyLen)) {
 				$stats['skipped']++;
 				continue;
 			}
@@ -517,6 +594,21 @@ class MmimailAgenda
 		$this->stats = $stats;
 
 		return $stats;
+	}
+
+	/**
+	 * Longueur du corps d'un message.
+	 *
+	 * @param  int $fk_message Message
+	 * @return int             Caractères
+	 */
+	public function bodyLength($fk_message)
+	{
+		$sql = "SELECT LENGTH(COALESCE(body_text, '')) l FROM ".MAIN_DB_PREFIX."mmimail_body";
+		$sql .= " WHERE fk_message = ".(int) $fk_message;
+		$o = $this->one($sql);
+
+		return $o ? (int) $o->l : 0;
 	}
 
 	/**

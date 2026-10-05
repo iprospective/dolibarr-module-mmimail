@@ -89,6 +89,10 @@ if (!$quiet) {
 	print '  total                 : '.$s['total']."\n";
 	print '  notes                 : '.mmimailAgendaSize($s['notes_bytes'])."\n";
 	print '  déjà dans mmimail     : '.$s['matched'].' (dont '.$s['imported']." repris par cet outil)\n";
+	if (!empty($s['merged'])) {
+		print '  exemplaires fusionnés : '.$s['merged']
+			." (même envoi répété à quelques minutes — contenu repris sous un autre Message-ID)\n";
+	}
 	print '  reste à importer      : '.$s['to_import']."\n";
 }
 

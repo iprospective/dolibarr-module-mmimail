@@ -135,3 +135,26 @@ pas disponibles pour eux — seul le texte conservé par l'agenda l'est.
 Pour une partie de ces 148 Mo, l'agenda est le seul exemplaire : une purge
 permissive perdrait la donnée sans retour possible. C'est pour cela que les
 trois temps sont séparés et que `--write` est toujours explicite.
+
+**Les exemplaires fusionnés.** 556 événements de ce parc n'ont aucun message à
+leur propre Message-ID, et leur contenu est pourtant bien repris : l'ERP a
+renvoyé le même document quelques minutes plus tard (même devis, même
+destinataire, trois minutes d'écart), et la collecte fusionne ces exemplaires.
+Le relevé les compte **à part** — les ranger dans « à importer » donnait un
+compteur qui ne tombait jamais à zéro, donc une purge bloquée à vie.
+
+**Après la purge, l'espace n'est pas rendu tout de suite.** `llx_actioncomm`
+reste à sa taille sur disque tant que la table n'est pas réorganisée :
+
+```sql
+OPTIMIZE TABLE llx_actioncomm;   -- VERROUILLE la table : en fenêtre de maintenance
+```
+
+À faire en connaissance de cause : sur ce parc la table pèse 1 Go, et
+l'opération bloque l'agenda le temps qu'elle dure.
+
+**Résultat mesuré sur l'environnement de dev (2026-10-05)** : 74 051 emails
+repris (37 166 importés en deux passes, le reste déjà présent), 74 051 notes
+vidées, **148,3 Mo libérés**, et **74 051 événements d'agenda intacts** — aucun
+libellé perdu, 69 294 liens vers un document conservés. Le texte occupe 84 Mo
+dans mmimail au lieu de 148 : le HTML des notes a été retiré.

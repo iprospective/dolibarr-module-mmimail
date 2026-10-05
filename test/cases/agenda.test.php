@@ -141,6 +141,21 @@ MmimailTestRun::ok($s['to_import'] <= $s['total'],
 MmimailTestRun::ok($s['matched'] <= $s['total'],
 	'les appariés non plus');
 
+// Le relevé distingue les exemplaires FUSIONNÉS du reste à importer. Sans cette
+// distinction, le compteur « à importer » ne tombait jamais à zéro sur ce parc
+// (556 renvois du même document à quelques minutes), et la purge, qui refuse de
+// tourner tant qu'il reste des emails non repris, était bloquée à vie.
+MmimailTestRun::ok(isset($s['merged']), 'le relevé compte les exemplaires fusionnés à part');
+MmimailTestRun::same($s['total'], $s['matched'] + $s['merged'] + $s['to_import'],
+	'les trois compteurs couvrent exactement le total — aucun email ne se perd dans les comptes');
+
+// La résolution d'un événement passe par le Message-ID, puis par l'empreinte.
+$agenda2 = new MmimailAgenda($db);
+MmimailTestRun::same(0, $agenda2->resolveMessageFor((object) array('email_msgid' => '')),
+	'sans Message-ID, aucun message n\'est résolu');
+MmimailTestRun::same(0, $agenda2->resolveMessageFor((object) array('email_msgid' => 'inexistant@nulle.part')),
+	'un Message-ID inconnu ne résout rien — et ne fabrique pas de faux positif');
+
 // La simulation ne doit RIEN écrire : on compare les compteurs avant/après.
 $avant = $agenda->survey();
 $r = $agenda->importBatch(3, true);
