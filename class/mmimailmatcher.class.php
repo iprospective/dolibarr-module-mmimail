@@ -138,6 +138,17 @@ class MmimailMatcher
 	 */
 	public function addAddressLink($fk_address, $element_type, $fk_element, $source = 'fiche')
 	{
+		// Une adresse INTERNE ne rattache pas à un tiers ni à un contact
+		// (RM3406). Nos propres adresses figurent sur d'anciennes fiches —
+		// `david@exemple-interne.fr` sur quatre contacts et un tiers, dont un au nom
+		// de quelqu'un d'autre : un email de collègue à collègue se retrouvait
+		// rattaché à sept fiches désignant la même personne. Le lien vers le
+		// `user`, lui, reste : c'est justement ce qui dit « c'est nous ».
+		if (in_array($element_type, array('societe', 'socpeople'), true)
+			&& MmimailAddress::isInternal($this->db, $fk_address)) {
+			return 0;
+		}
+
 		$sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."mmimail_address_link";
 		$sql .= " WHERE fk_address = ".(int) $fk_address;
 		$sql .= " AND element_type = '".$this->db->escape($element_type)."'";
@@ -156,6 +167,91 @@ class MmimailMatcher
 		}
 
 		return 1;
+	}
+
+	/**
+	 * Retire les rattachements posés par une adresse INTERNE (RM3406).
+	 *
+	 * Deux niveaux, dans cet ordre : les liens adresse → tiers/contact, puis
+	 * les rattachements de messages qui n'en découlaient que par là. Un
+	 * rattachement obtenu autrement — trackid, référence lue dans le corps,
+	 * agenda, correction humaine — est CONSERVÉ : il ne vient pas du bruit
+	 * qu'on nettoie.
+	 *
+	 * @param  bool $dryRun Ne rien écrire
+	 * @return array        {address_links, message_links}
+	 */
+	public function purgeInternalLinks($dryRun = false)
+	{
+		$P = MAIN_DB_PREFIX;
+		$out = array('address_links' => 0, 'message_links' => 0);
+		$ids = array_keys(MmimailAddress::internalIds($this->db, true));
+		if (empty($ids)) {
+			return $out;
+		}
+		$liste = implode(',', array_map('intval', $ids));
+
+		// 1. Les liens d'adresse vers un tiers ou un contact.
+		$sql = "SELECT COUNT(*) n FROM ".$P."mmimail_address_link";
+		$sql .= " WHERE fk_address IN (".$liste.")";
+		$sql .= " AND element_type IN ('societe','socpeople')";
+		if ($o = $this->firstRow($sql)) {
+			$out['address_links'] = (int) $o->n;
+		}
+
+		// 2. Les rattachements de messages qui venaient de ces adresses. On ne
+		//    touche QUE les sources calculées depuis l'adresse (`sender`,
+		//    `recipient`) : le reste a une autre justification.
+		$sql = "SELECT COUNT(*) n FROM ".$P."mmimail_message_link ml";
+		$sql .= " WHERE ml.element_type IN ('societe','socpeople')";
+		$sql .= " AND ml.matched_by IN ('sender','recipient')";
+		$sql .= " AND EXISTS (SELECT 1 FROM ".$P."mmimail_address_link al";
+		$sql .= "   WHERE al.element_type = ml.element_type AND al.fk_element = ml.fk_element";
+		$sql .= "   AND al.fk_address IN (".$liste."))";
+		if ($o = $this->firstRow($sql)) {
+			$out['message_links'] = (int) $o->n;
+		}
+
+		if ($dryRun) {
+			return $out;
+		}
+
+		$sql = "DELETE ml FROM ".$P."mmimail_message_link ml";
+		$sql .= " WHERE ml.element_type IN ('societe','socpeople')";
+		$sql .= " AND ml.matched_by IN ('sender','recipient')";
+		$sql .= " AND EXISTS (SELECT 1 FROM (SELECT element_type, fk_element FROM ".$P."mmimail_address_link";
+		$sql .= "   WHERE fk_address IN (".$liste.")) al";
+		$sql .= "   WHERE al.element_type = ml.element_type AND al.fk_element = ml.fk_element)";
+		if (!$this->db->query($sql)) {
+			$this->error = $this->db->lasterror();
+			return $out;
+		}
+
+		$sql = "DELETE FROM ".$P."mmimail_address_link";
+		$sql .= " WHERE fk_address IN (".$liste.")";
+		$sql .= " AND element_type IN ('societe','socpeople')";
+		if (!$this->db->query($sql)) {
+			$this->error = $this->db->lasterror();
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Première ligne d'une requête, ou null.
+	 *
+	 * @param  string $sql Requête
+	 * @return object|null
+	 */
+	private function firstRow($sql)
+	{
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			$this->error = $this->db->lasterror();
+			return null;
+		}
+
+		return $this->db->fetch_object($resql) ?: null;
 	}
 
 	/**

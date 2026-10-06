@@ -175,12 +175,22 @@ class ActionsMmimail
 
 		$rows = array();
 		while ($obj = $this->db->fetch_object($resql)) {
-			$peer = (string) ($obj->sender_name ?: $obj->sender_email);
+			// Le correspondant n'est pas l'expéditeur : sur un envoi, c'est le
+			// destinataire. Afficher l'expéditeur montrait le nom du commercial
+			// sur tous les emails sortants (RM3406).
+			$sides = mmimailSidesOf($this->db, (int) $obj->rowid);
+			$peerAddr = $sides['peer'];
+			$peer = $peerAddr
+				? mmimailPeerLink($this->db, (int) $peerAddr['id'],
+					(string) ($peerAddr['name'] !== '' ? $peerAddr['name'] : $peerAddr['email']))
+				: mmimailPeerLink($this->db, (int) $obj->fk_sender_address,
+					(string) ($obj->sender_name ?: $obj->sender_email));
 			$rows[] = array(
 				'date'      => $this->db->jdate($obj->date_msg),
 				'channel'   => 'email',
 				'direction' => $obj->direction,
-				'peer'      => mmimailPeerLink($this->db, (int) $obj->fk_sender_address, $peer),
+				'peer'      => $peer,
+				'staff'     => mmimailStaffLink($this->db, $sides['staff']),
 				'subject'   => dol_escape_htmltag((string) $obj->subject),
 				'excerpt'   => (string) $obj->body_text,
 				'url'       => dol_buildpath('/mmimail/mmimail_view.php', 1).'?id='.(int) $obj->rowid,

@@ -267,8 +267,9 @@ class MmiExchanges
 		return array(
 			'date'     => array('label' => 'Date', 'class' => 'nowraponall'),
 			'channel'  => array('label' => 'MMIExchangeChannel', 'class' => 'nowraponall'),
-			'way'      => array('label' => '', 'class' => 'center'),
+			'way'      => array('label' => 'MMIExchangeWay', 'class' => 'center nowraponall'),
 			'peer'     => array('label' => 'MMIExchangePeer', 'class' => 'tdoverflowmax200'),
+			'staff'    => array('label' => 'MMIExchangeStaff', 'class' => 'tdoverflowmax150'),
 			'subject'  => array('label' => 'Subject', 'class' => 'tdoverflowmax300'),
 			'links'    => array('label' => 'MMIMailLinkedTo', 'class' => 'tdoverflowmax300'),
 			'location' => array('label' => 'MMIMailLocation', 'class' => 'opacitymedium small tdoverflowmax200'),
@@ -277,9 +278,9 @@ class MmiExchanges
 	}
 
 	/** Colonnes de l'onglet d'une fiche : le canal compte, la taille non. */
-	const COLUMNS_TAB = array('date', 'channel', 'way', 'peer', 'subject', 'links', 'location');
+	const COLUMNS_TAB = array('date', 'channel', 'way', 'peer', 'staff', 'subject', 'links', 'location');
 	/** Colonnes de la liste générale : la taille compte, le canal est toujours « email ». */
-	const COLUMNS_LIST = array('date', 'way', 'peer', 'subject', 'links', 'location', 'size');
+	const COLUMNS_LIST = array('date', 'way', 'peer', 'staff', 'subject', 'links', 'location', 'size');
 
 	/**
 	 * Une cellule. Pure : elle ne lit que la ligne qu'on lui donne.
@@ -302,11 +303,17 @@ class MmiExchanges
 					? $channels[$key]['icon'].' '.$langs->trans($channels[$key]['label'])
 					: dol_escape_htmltag((string) $key);
 			case 'way':
+				// Un « ↗ » seul ne se lit pas : on nomme le sens, et la colonne
+				// porte un titre (RM3406).
 				return (isset($row['direction']) && $row['direction'] === 'out')
-					? '<span class="badge badge-status4 badge-status" title="'.$langs->trans("MMIMailSent").'">↗</span>'
-					: '<span class="badge badge-status1 badge-status" title="'.$langs->trans("MMIMailReceived").'">↘</span>';
+					? '<span class="badge badge-status4 badge-status" title="'.$langs->trans("MMIMailSent").'">📤 '
+						.$langs->trans("MMIExchangeOut").'</span>'
+					: '<span class="badge badge-status1 badge-status" title="'.$langs->trans("MMIMailReceived").'">📥 '
+						.$langs->trans("MMIExchangeIn").'</span>';
 			case 'peer':
 				return isset($row['peer']) ? (string) $row['peer'] : '';
+			case 'staff':
+				return isset($row['staff']) ? (string) $row['staff'] : '';
 			case 'subject':
 				$subject = (string) (isset($row['subject']) ? $row['subject'] : '');
 				if ($subject === '') {

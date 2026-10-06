@@ -89,3 +89,8 @@ MMIMailNoLinkedDocument=aucun document identifié dans cet échange
 MMIMailShowHeaders=Voir les en-têtes
 MMIMailHideHeaders=Masquer les en-têtes
 MMIMailHeadersUnavailable=Les en-têtes n'ont pas pu être relus sur le serveur (%s).
+# RM3406 — les deux côtés d'un échange, et le sens
+MMIExchangeStaff=Commercial
+MMIExchangeWay=Sens
+MMIExchangeOut=envoyé
+MMIExchangeIn=reçu

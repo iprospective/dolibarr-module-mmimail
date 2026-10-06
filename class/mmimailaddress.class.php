@@ -164,8 +164,64 @@ class MmimailAddress
 	 *
 	 * @return void
 	 */
+	/**
+	 * Les adresses qui sont les NÔTRES : celles d'un utilisateur Dolibarr.
+	 *
+	 * Sert à ne pas traiter un collègue comme un client. Sur ce parc, huit
+	 * adresses internes figuraient aussi sur des fiches tiers et contacts —
+	 * `david@exemple-interne.fr` sur quatre contacts et un tiers, dont un au nom de
+	 * quelqu'un d'autre. Les laisser rattacher produisait, pour un simple email
+	 * interne, sept liens désignant la même personne (RM3406).
+	 *
+	 * Le critère est la liaison à un `user`, pas le domaine : un domaine ne dit
+	 * rien de fiable (un client peut écrire depuis un domaine qu'on partage, un
+	 * salarié depuis une adresse personnelle), alors que la liaison à un
+	 * utilisateur est une affirmation explicite de la base.
+	 *
+	 * @param  DoliDB $db    Base
+	 * @param  bool   $force Recharger
+	 * @return array         Identifiants d'adresses, en clés
+	 */
+	public static function internalIds(DoliDB $db, $force = false)
+	{
+		if (!$force && self::$internalCache !== null) {
+			return self::$internalCache;
+		}
+		$out = array();
+		$sql = "SELECT DISTINCT fk_address FROM ".MAIN_DB_PREFIX."mmimail_address_link";
+		$sql .= " WHERE element_type = 'user'";
+		$resql = $db->query($sql);
+		while ($resql && ($obj = $db->fetch_object($resql))) {
+			$out[(int) $obj->fk_address] = true;
+		}
+		self::$internalCache = $out;
+
+		return $out;
+	}
+
+	/**
+	 * Cette adresse est-elle l'une des nôtres ?
+	 *
+	 * @param  DoliDB $db         Base
+	 * @param  int    $fk_address Adresse
+	 * @return bool
+	 */
+	public static function isInternal(DoliDB $db, $fk_address)
+	{
+		if ((int) $fk_address <= 0) {
+			return false;
+		}
+		$ids = self::internalIds($db);
+
+		return isset($ids[(int) $fk_address]);
+	}
+
+	/** @var array|null Mémoire des adresses internes, pour la durée de la requête */
+	private static $internalCache = null;
+
 	public static function resetCache()
 	{
 		self::$cache = array();
+		self::$internalCache = null;
 	}
 }

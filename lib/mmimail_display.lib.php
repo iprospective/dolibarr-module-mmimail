@@ -120,7 +120,13 @@ function mmimailLinksOf($db, $fk_message, $only = '')
 {
 	$documents = mmimailDocumentTypes();
 
-	$sql = "SELECT element_type, fk_element, matched_by FROM ".MAIN_DB_PREFIX."mmimail_message_link";
+	// GROUP BY : un même objet porte une ligne PAR SOURCE de rattachement
+	// (`trackid`, `sender`, `recipient`, `agenda`…). La traçabilité a sa valeur
+	// — elle dit comment un lien douteux a été trouvé — mais la colonne ne doit
+	// pas répéter trois fois la même propale (RM3406). Les sources sont
+	// agrégées pour rester lisibles à l'infobulle.
+	$sql = "SELECT element_type, fk_element, GROUP_CONCAT(DISTINCT matched_by) matched_by";
+	$sql .= " FROM ".MAIN_DB_PREFIX."mmimail_message_link";
 	$sql .= " WHERE fk_message = ".(int) $fk_message;
 	$sql .= " AND element_type <> 'user'";
 	if ($only === 'documents') {
@@ -128,6 +134,7 @@ function mmimailLinksOf($db, $fk_message, $only = '')
 	} elseif ($only === 'fiches') {
 		$sql .= " AND element_type NOT IN ('".implode("','", $documents)."')";
 	}
+	$sql .= " GROUP BY element_type, fk_element";
 	$resql = $db->query($sql);
 	if (!$resql) {
 		return array();
@@ -150,6 +157,155 @@ function mmimailLinksOf($db, $fk_message, $only = '')
 }
 
 /**
+ * Les deux côtés d'un échange : le correspondant, et nous.
+ *
+ * Jusqu'ici la colonne affichait l'expéditeur, ce qui montrait **le nom du
+ * commercial** dès que l'email était sortant (RM3406) : sur un envoi,
+ * l'expéditeur, c'est nous. Un échange a deux côtés et il faut les nommer
+ * séparément.
+ *
+ * « Interne » se décide par la liaison de l'adresse à un utilisateur Dolibarr,
+ * jamais par le domaine : un client peut écrire depuis un domaine qu'on partage,
+ * un salarié depuis une adresse personnelle.
+ *
+ * @param  DoliDB $db         Base
+ * @param  int    $fk_message Message
+ * @return array              ['peer' => [id, email, name], 'staff' => [...]] ; valeurs à null si inconnues
+ */
+function mmimailSidesOf($db, $fk_message, $direction = null)
+{
+	dol_include_once('/mmimail/class/mmimailaddress.class.php');
+	$internes = MmimailAddress::internalIds($db);
+
+	$sql = "SELECT m.direction, 'from' AS kind, a.rowid, a.email, a.display_name_last AS name";
+	$sql .= " FROM ".MAIN_DB_PREFIX."mmimail_message m";
+	$sql .= " INNER JOIN ".MAIN_DB_PREFIX."mmimail_address a ON a.rowid = m.fk_sender_address";
+	$sql .= " WHERE m.rowid = ".(int) $fk_message;
+	$sql .= " UNION ALL";
+	$sql .= " SELECT m2.direction, r.kind, a.rowid, a.email, a.display_name_last AS name";
+	$sql .= " FROM ".MAIN_DB_PREFIX."mmimail_message m2";
+	$sql .= " INNER JOIN ".MAIN_DB_PREFIX."mmimail_recipient r ON r.fk_message = m2.rowid";
+	$sql .= " INNER JOIN ".MAIN_DB_PREFIX."mmimail_address a ON a.rowid = r.fk_address";
+	$sql .= " WHERE m2.rowid = ".(int) $fk_message;
+
+	$resql = $db->query($sql);
+	$from = null;
+	$dests = array();
+	while ($resql && ($obj = $db->fetch_object($resql))) {
+		if ($direction === null && !empty($obj->direction)) {
+			$direction = (string) $obj->direction;
+		}
+		$one = array('id' => (int) $obj->rowid, 'email' => (string) $obj->email,
+			'name' => (string) $obj->name, 'kind' => (string) $obj->kind);
+		if ($obj->kind === 'from') {
+			$from = $one;
+		} else {
+			$dests[] = $one;
+		}
+	}
+
+	$sides = mmimailPickSides($direction, $from, $dests, $internes);
+	$peer = $sides['peer'];
+	$staff = $sides['staff'];
+
+	return array('peer' => $peer, 'staff' => $staff, 'direction' => $direction);
+}
+
+/**
+ * Qui est le correspondant, qui est nous. PURE — testée sans base.
+ *
+ * Le **sens du message** décide, et c'est la seule information toujours fiable :
+ * la liste des adresses internes ignore les adresses techniques de l'ERP
+ * (`webmaster@…`, l'expéditeur configuré de Dolibarr), qui ne sont rattachées à
+ * aucun utilisateur. S'y fier seule donnait, pour un envoi automatique, un
+ * « correspondant » qui était en réalité nous (RM3406).
+ *
+ *   envoyé  → nous sommes l'expéditeur, le correspondant est destinataire ;
+ *   reçu    → le correspondant est l'expéditeur, nous sommes destinataire.
+ *
+ * La liste des internes ne sert plus qu'à CHOISIR parmi plusieurs destinataires.
+ *
+ * @param  string     $direction 'out' | 'in'
+ * @param  array|null $from      Expéditeur [id, email, name, kind]
+ * @param  array      $dests     Destinataires
+ * @param  array      $internes  Identifiants d'adresses internes, en clés
+ * @return array                 ['peer' => …|null, 'staff' => …|null]
+ */
+function mmimailPickSides($direction, $from, $dests, $internes = array())
+{
+	$dests = array_values((array) $dests);
+	$rang = function ($d) {
+		$k = isset($d['kind']) ? $d['kind'] : '';
+		return $k === 'to' ? 0 : ($k === 'cc' ? 1 : 2);
+	};
+	usort($dests, function ($a, $b) use ($rang) {
+		return $rang($a) <=> $rang($b);
+	});
+
+	$premier = function ($interne) use ($dests, $internes) {
+		foreach ($dests as $d) {
+			$est = isset($internes[(int) (isset($d['id']) ? $d['id'] : 0)]);
+			if ($est === $interne) {
+				return $d;
+			}
+		}
+		return null;
+	};
+
+	if ($direction === 'out') {
+		$staff = $from;
+		$peer = $premier(false);
+		if ($peer === null && !empty($dests)) {
+			$peer = $dests[0];
+		}
+	} else {
+		$peer = $from;
+		$staff = $premier(true);
+		if ($staff === null && !empty($dests)) {
+			$staff = $dests[0];
+		}
+	}
+
+	// Jamais la même personne des deux côtés : sur un envoi purement interne, le
+	// seul destinataire est un collègue, et l'afficher en « correspondant »
+	// reproduisait exactement ce qu'on voulait corriger — voir le nom d'un
+	// collègue là où on cherche le client. Mieux vaut une case vide qu'une case
+	// fausse ; la colonne « Commercial » porte déjà l'information.
+	if ($peer !== null && $staff !== null
+		&& (int) (isset($peer['id']) ? $peer['id'] : 0) === (int) (isset($staff['id']) ? $staff['id'] : -1)) {
+		$peer = null;
+	}
+
+	return array('peer' => $peer, 'staff' => $staff);
+}
+
+/**
+ * Le commercial d'un échange, en lien vers sa fiche utilisateur quand on la connaît.
+ *
+ * @param  DoliDB     $db    Base
+ * @param  array|null $staff Côté interne rendu par mmimailSidesOf
+ * @return string            Code HTML, ou ''
+ */
+function mmimailStaffLink($db, $staff)
+{
+	if (empty($staff) || empty($staff['id'])) {
+		return '';
+	}
+	$sql = "SELECT fk_element FROM ".MAIN_DB_PREFIX."mmimail_address_link";
+	$sql .= " WHERE fk_address = ".(int) $staff['id']." AND element_type = 'user' LIMIT 1";
+	$resql = $db->query($sql);
+	$libelle = $staff['name'] !== '' ? $staff['name'] : $staff['email'];
+	if ($resql && ($obj = $db->fetch_object($resql))) {
+		$lien = mmimailElementLink($db, 'user', (int) $obj->fk_element);
+		if ($lien !== '') {
+			return $lien;
+		}
+	}
+
+	return dol_escape_htmltag($libelle);
+}
+
+/**
  * Lien vers une fiche Dolibarr.
  *
  * @param  DoliDB $db           Base
@@ -159,6 +315,14 @@ function mmimailLinksOf($db, $fk_message, $only = '')
  */
 function mmimailElementLink($db, $element_type, $fk_element)
 {
+	// `getNomUrl()` de plusieurs objets Dolibarr construit son infobulle avec la
+	// classe Form, que toutes les pages ne chargent pas. Dépendre de ce que
+	// l'appelant a bien voulu inclure, c'est une page blanche le jour où on
+	// affiche la même liste ailleurs — vu en appelant le hook hors contexte web.
+	if (!class_exists('Form')) {
+		require_once DOL_DOCUMENT_ROOT.'/core/class/html.form.class.php';
+	}
+
 	$classes = array(
 		'societe'   => array('/societe/class/societe.class.php', 'Societe'),
 		'socpeople' => array('/contact/class/contact.class.php', 'Contact'),
