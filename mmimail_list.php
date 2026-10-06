@@ -87,11 +87,20 @@ print '</div></form><br>';
 // main auraient divergé à la première colonne ajoutée (RM3377).
 $rows = array();
 while ($resql && ($obj = $db->fetch_object($resql))) {
+	// Une seule résolution des deux côtés par ligne : l'appeler deux fois
+	// doublerait les requêtes de la page.
+	$sides = mmimailSidesOf($db, (int) $obj->rowid);
+	$peerAddr = $sides['peer'];
 	$rows[] = array(
 		'date'      => $db->jdate($obj->date_msg),
 		'channel'   => 'email',
 		'direction' => $obj->direction,
-		'peer'      => mmimailPeerLink($db, (int) $obj->fk_sender_address, (string) ($obj->sender_name ?: $obj->sender_email)),
+		'peer'      => $peerAddr
+			? mmimailPeerLink($db, (int) $peerAddr['id'],
+				(string) ($peerAddr['name'] !== '' ? $peerAddr['name'] : $peerAddr['email']))
+			: mmimailPeerLink($db, (int) $obj->fk_sender_address,
+				(string) ($obj->sender_name ?: $obj->sender_email)),
+		'staff'     => mmimailStaffLink($db, $sides['staff']),
 		'subject'   => dol_escape_htmltag((string) $obj->subject),
 		'excerpt'   => '',
 		'url'       => dol_buildpath('/mmimail/mmimail_view.php', 1).'?id='.(int) $obj->rowid,
