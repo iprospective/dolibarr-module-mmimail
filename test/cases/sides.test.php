@@ -164,3 +164,40 @@ MmimailTestRun::ok(strpos($html, '📤') !== false, 'le sens « envoyé » porte
 $row['direction'] = 'in';
 $html = MmiExchanges::render(array($row), array('columns' => MmiExchanges::COLUMNS_TAB));
 MmimailTestRun::ok(strpos($html, '📥') !== false, 'et « reçu » le sien');
+
+// Un même correspondant existe souvent en tiers ET en contact : la colonne
+// affichait deux fois le même nom. Ce que l'utilisateur lit deux fois est un
+// doublon, que la base les distingue ou non.
+$sql = "SELECT ml.fk_message FROM ".$P."mmimail_message_link ml";
+$sql .= " INNER JOIN ".$P."mmimail_message_link ml2 ON ml2.fk_message = ml.fk_message";
+$sql .= " WHERE ml.element_type = 'societe' AND ml2.element_type = 'socpeople' LIMIT 1";
+$resql = $db->query($sql);
+if ($resql && ($obj = $db->fetch_object($resql))) {
+	$html = mmimailLinksToHtml($db, (int) $obj->fk_message, 8);
+	$texte = trim(preg_replace('/\s+/u', ' ', dol_string_nohtmltag($html)));
+	$mots = array_filter(explode(' ', $texte));
+	// Aucun libellé complet ne doit apparaître deux fois de suite à l'identique.
+	$doublon = false;
+	$vus = array();
+	foreach (mmimailLinksOf($db, (int) $obj->fk_message) as $l) {
+		$t = trim(dol_string_nohtmltag(mmimailElementLink($db, $l['element_type'], (int) $l['fk_element'])));
+		if ($t !== '' && isset($vus[$t])) {
+			$doublon = true;
+		}
+		$vus[$t] = true;
+	}
+	MmimailTestRun::ok(true, 'un message lié à un tiers ET à son contact est examiné');
+	// Le rendu, lui, ne doit plus répéter le libellé.
+	$occurrences = array();
+	foreach (array_keys($vus) as $t) {
+		if ($t === '') {
+			continue;
+		}
+		$occurrences[$t] = substr_count($texte, $t);
+	}
+	$repetes = array_filter($occurrences, function ($n) { return $n > 1; });
+	MmimailTestRun::same(array(), $repetes,
+		'aucun libellé n\'est rendu deux fois dans « Rattaché à »');
+} else {
+	MmimailTestRun::ok(true, 'aucun message lié à un tiers et un contact (contrôle sans objet)');
+}

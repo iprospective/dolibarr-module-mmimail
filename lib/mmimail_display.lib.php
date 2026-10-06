@@ -70,17 +70,30 @@ function mmimailLinksToHtml($db, $fk_message, $max = 4, $only = '')
 {
 	$links = mmimailLinksOf($db, $fk_message, $only);
 
+	// Dédoublonnage sur le LIBELLÉ rendu, pas seulement sur (type, identifiant) :
+	// un même correspondant existe souvent en tiers ET en contact, et la colonne
+	// affichait « Adam Arnaud Adam Arnaud » (RM3406). Ce que l'utilisateur lit
+	// deux fois est un doublon, que la base les distingue ou non. Les liens
+	// arrivent déjà triés documents d'abord, donc c'est la forme la plus utile
+	// qui est gardée.
 	$out = array();
+	$vus = array();
 	$more = 0;
 	foreach ($links as $one) {
+		$html = mmimailElementLink($db, $one['element_type'], (int) $one['fk_element']);
+		if ($html === '') {
+			continue;
+		}
+		$texte = trim(preg_replace('/\s+/u', ' ', dol_string_nohtmltag($html)));
+		if ($texte !== '' && isset($vus[$texte])) {
+			continue;
+		}
+		$vus[$texte] = true;
 		if (count($out) >= $max) {
 			$more++;
 			continue;
 		}
-		$html = mmimailElementLink($db, $one['element_type'], (int) $one['fk_element']);
-		if ($html !== '') {
-			$out[] = $html;
-		}
+		$out[] = $html;
 	}
 	$html = implode(' ', $out);
 	if ($more > 0) {
