@@ -94,3 +94,5 @@ MMIExchangeStaff=Commercial
 MMIExchangeWay=Sens
 MMIExchangeOut=envoyé
 MMIExchangeIn=reçu
+# RM3407 — expliquer l'absence d'exemplaire IMAP
+MMIMailNoLocationNotice=Cet email a été repris de l'agenda Dolibarr : il n'existe dans aucune boîte de messagerie collectée. Le texte ci-dessous est celui qu'avait enregistré l'agenda ; l'original et les pièces jointes ne peuvent donc pas être relus sur le serveur.
