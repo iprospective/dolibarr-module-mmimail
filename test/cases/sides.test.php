@@ -201,3 +201,73 @@ if ($resql && ($obj = $db->fetch_object($resql))) {
 } else {
 	MmimailTestRun::ok(true, 'aucun message lié à un tiers et un contact (contrôle sans objet)');
 }
+
+MmimailTestRun::group('Ouvrir un message sans emplacement (RM3407)');
+
+// La régression : le filtre de la LISTE avait été corrigé pour laisser passer
+// les messages repris de l'agenda, mais pas le contrôle d'OUVERTURE. Ils
+// s'affichaient donc dans la liste et la page répondait « accès refusé », pour
+// tout le monde, administrateur compris. Deux contrôles pour une même règle,
+// l'un oublié — ce test couvre les deux chemins ensemble.
+$P = MAIN_DB_PREFIX;
+$acl2 = new MmimailAcl($db);
+
+$sql = "SELECT m.rowid FROM ".$P."mmimail_message m";
+$sql .= " LEFT JOIN ".$P."mmimail_location l ON l.fk_message = m.rowid";
+$sql .= " WHERE l.rowid IS NULL LIMIT 1";
+$resql = $db->query($sql);
+$sansEmplacement = ($resql && ($o = $db->fetch_object($resql))) ? (int) $o->rowid : 0;
+
+$sql = "SELECT m.rowid FROM ".$P."mmimail_message m";
+$sql .= " INNER JOIN ".$P."mmimail_location l ON l.fk_message = m.rowid LIMIT 1";
+$resql = $db->query($sql);
+$avecEmplacement = ($resql && ($o = $db->fetch_object($resql))) ? (int) $o->rowid : 0;
+
+$adminUser = new User($db);
+$adminUser->fetch(1);
+$adminUser->getrights();
+MmimailAcl::resetCache();
+
+if ($sansEmplacement > 0) {
+	MmimailTestRun::ok($acl2->canReadMessage($adminUser, $sansEmplacement),
+		'un message sans emplacement est OUVRABLE par qui a le droit de lecture');
+	MmimailTestRun::same(null, $acl2->readableLocation($adminUser, $sansEmplacement),
+		'et il n\'a aucun emplacement à relire — la page doit le dire, pas refuser');
+}
+if ($avecEmplacement > 0) {
+	MmimailTestRun::ok($acl2->canReadMessage($adminUser, $avecEmplacement),
+		'un message d\'une boîte autorisée reste ouvrable');
+}
+
+// Le cloisonnement ne doit PAS avoir été ouvert au passage : sans droit de
+// lecture, aucun message n'est ouvrable, avec ou sans emplacement.
+$sansDroit = new User($db);
+$sansDroit->id = 0;
+$sansDroit->admin = 0;
+$sansDroit->rights = new stdClass();
+MmimailAcl::resetCache();
+$acl3 = new MmimailAcl($db);
+if ($sansEmplacement > 0) {
+	MmimailTestRun::ok(!$acl3->canReadMessage($sansDroit, $sansEmplacement),
+		'sans droit de lecture : un message sans emplacement reste refusé');
+}
+if ($avecEmplacement > 0) {
+	MmimailTestRun::ok(!$acl3->canReadMessage($sansDroit, $avecEmplacement),
+		'sans droit de lecture : un message de boîte aussi');
+}
+MmimailTestRun::ok(!$acl3->canReadMessage($adminUser, 0), 'un identifiant nul est refusé');
+MmimailTestRun::ok(!$acl3->canReadMessage($adminUser, -3), 'un identifiant négatif aussi');
+MmimailAcl::resetCache();
+
+// Le fil de discussion doit joindre les emplacements en LEFT, sinon un message
+// repris disparaît du fil — justement là où on veut voir l'envoi à côté de la réponse.
+$vue = file_get_contents($root.'/mmimail_view.php');
+MmimailTestRun::ok(strpos($vue, 'LEFT JOIN "'.'.MAIN_DB_PREFIX.'.'"mmimail_location l') !== false,
+	'le fil de discussion joint les emplacements en LEFT JOIN');
+MmimailTestRun::ok(strpos($vue, 'INNER JOIN "'.'.MAIN_DB_PREFIX.'.'"mmimail_location l') === false,
+	'et plus en INNER');
+MmimailTestRun::ok(strpos($vue, 'MMIMailNoLocationNotice') !== false,
+	'la page explique l\'absence d\'original au lieu de laisser des boutons manquants');
+$lang = file_get_contents($root.'/langs/fr_FR/mmimail.lang');
+MmimailTestRun::ok(strpos($lang, 'MMIMailNoLocationNotice=') !== false,
+	'et le libellé est traduit');

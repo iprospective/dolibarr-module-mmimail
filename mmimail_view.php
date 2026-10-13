@@ -112,6 +112,12 @@ if ($showOriginal && $location !== null) {
 	}
 }
 
+// Sans emplacement, trois boutons manquent et rien ne l'explique : l'utilisateur
+// croit à une panne. On le dit (RM3407).
+if ($location === null) {
+	print '<div class="info">'.$langs->trans("MMIMailNoLocationNotice").'</div>';
+}
+
 print '<div class="tabsAction">';
 if ($location !== null) {
 	print '<a class="butAction" href="?id='.$id.($showOriginal ? '&original=1' : '').'&headers='.($showHeaders ? '0' : '1').'">';
@@ -197,7 +203,10 @@ if (!empty($attachments)) {
 // --- Fil de discussion
 if (!empty($message->thread_key)) {
 	$sqlThread = "SELECT DISTINCT m.rowid, m.subject, m.date_msg, m.direction FROM ".MAIN_DB_PREFIX."mmimail_message m";
-	$sqlThread .= " INNER JOIN ".MAIN_DB_PREFIX."mmimail_location l ON l.fk_message = m.rowid";
+	// LEFT, pas INNER : un message repris de l'agenda n'a pas d'emplacement et
+	// disparaissait du fil (RM3407) — alors que c'est justement dans un fil
+	// qu'on veut voir l'envoi de l'ERP à côté de la réponse du client.
+	$sqlThread .= " LEFT JOIN ".MAIN_DB_PREFIX."mmimail_location l ON l.fk_message = m.rowid";
 	$sqlThread .= " WHERE m.thread_key = '".$db->escape($message->thread_key)."' AND m.rowid <> ".(int) $id;
 	$sqlThread .= $acl->sqlFilter($user, 'l');
 	$sqlThread .= " ORDER BY m.date_msg DESC".$db->plimit(20, 0);

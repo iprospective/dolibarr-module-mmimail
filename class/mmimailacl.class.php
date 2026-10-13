@@ -144,11 +144,30 @@ class MmimailAcl
 	 */
 	public function canReadMessage(User $user, $fk_message)
 	{
+		if ((int) $fk_message <= 0) {
+			return false;
+		}
+		$peutLire = !empty($user->admin) || !empty($user->rights->mmimail->message->read);
+
+		// Un message SANS emplacement n'appartient à aucune boîte : ce sont les
+		// envois repris de l'agenda (RM3347), jamais déposés en IMAP. Exiger un
+		// emplacement les rendait INOUVRABLES pour tout le monde, administrateur
+		// compris — ils s'affichaient dans la liste et la page répondait « accès
+		// refusé » (RM3407). Le filtre de la liste avait été corrigé, celui-ci
+		// non : deux contrôles pour une même règle, l'un a été oublié.
+		$sql = "SELECT COUNT(*) n FROM ".MAIN_DB_PREFIX."mmimail_location";
+		$sql .= " WHERE fk_message = ".(int) $fk_message;
+		$resql = $this->db->query($sql);
+		$nbEmplacements = ($resql && ($obj = $this->db->fetch_object($resql))) ? (int) $obj->n : 0;
+		if ($nbEmplacements === 0) {
+			return $peutLire;
+		}
+
+		// Le message est dans au moins une boîte : il faut en avoir une.
 		$ids = $this->allowedAccounts($user);
 		if (empty($ids)) {
 			return false;
 		}
-
 		$sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."mmimail_location";
 		$sql .= " WHERE fk_message = ".(int) $fk_message;
 		$sql .= " AND fk_account IN (".implode(',', array_map('intval', $ids)).")";
