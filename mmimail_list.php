@@ -40,7 +40,9 @@ if ($resql && ($obj = $db->fetch_object($resql))) {
 	$nbtotal = (int) $obj->nb;
 }
 
-$sql = "SELECT DISTINCT m.rowid, m.subject, m.date_msg, m.direction, m.has_attachments, m.size_bytes,";
+// Plus de DISTINCT : la sélection passe par EXISTS, un message ne sort donc
+// qu'une fois (RM3333). Le DISTINCT forçait un tri de tout l'ensemble.
+$sql = "SELECT m.rowid, m.subject, m.date_msg, m.direction, m.has_attachments, m.size_bytes,";
 $sql .= " m.fk_sender_address, a.email as sender_email, a.display_name_last as sender_name";
 $sql .= $fromWhere;
 $sql .= " ORDER BY m.date_msg DESC";

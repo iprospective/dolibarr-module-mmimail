@@ -204,12 +204,20 @@ $f3 = $acl->sqlFilter($nobody, 'l');
 MmimailTestRun::same(' AND 1 = 0', $f3,
 	'sans droit de lecture ET sans boîte : rien n\'est visible');
 
-// La liste joint les emplacements en LEFT, sinon le filtre ci-dessus ne sert à rien.
-$lib = file_get_contents($root.'/lib/mmimail_display.lib.php');
-MmimailTestRun::ok(strpos($lib, 'LEFT JOIN '.'".MAIN_DB_PREFIX."'.'mmimail_location') !== false,
-	'la liste joint les emplacements en LEFT JOIN');
-MmimailTestRun::ok(strpos($lib, 'INNER JOIN '.'".MAIN_DB_PREFIX."'.'mmimail_location') === false,
-	'et plus en INNER — c\'est ce qui masquait les messages repris');
+// Ce qui compte n'est pas la FORME de la requête mais son résultat : un message
+// sans emplacement doit rester dans la liste. Ce test vérifiait d'abord la
+// présence d'un « LEFT JOIN » — il est tombé dès que la requête est passée en
+// EXISTS (RM3333), alors que le comportement était intact. Un test couplé à
+// l'implémentation casse sur les bonnes nouvelles comme sur les mauvaises.
+if ($sansEmplacement > 0) {
+	$fw = mmimailListSql($db, $adminUser, array());
+	$r = $db->query("SELECT COUNT(*) n".$fw." AND m.rowid = ".(int) $sansEmplacement);
+	MmimailTestRun::same(1, (int) ($db->fetch_object($r)->n ?? 0),
+		'un message sans emplacement est bien RENDU par la liste');
+	$r = $db->query("SELECT COUNT(*) n".$fw." AND m.rowid = ".(int) $avecEmplacement);
+	MmimailTestRun::same(1, (int) ($db->fetch_object($r)->n ?? 0),
+		'et un message de boîte autorisée aussi');
+}
 
 MmimailTestRun::group('Agenda puis collecte : rattacher, pas dupliquer');
 

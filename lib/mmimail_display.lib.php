@@ -24,27 +24,42 @@ function mmimailListSql($db, User $user, $filters = array())
 {
 	dol_include_once('/mmimail/class/mmimailacl.class.php');
 	$acl = new MmimailAcl($db);
+	$P = MAIN_DB_PREFIX;
 
-	$sql = " FROM ".MAIN_DB_PREFIX."mmimail_message m";
-	// LEFT, pas INNER : un message sans emplacement IMAP existe (envois repris
-	// de l'agenda, RM3347) et doit rester visible. En INNER, les 74 051 messages
-	// repris disparaissaient de toutes les listes, pour tous les utilisateurs.
-	$sql .= " LEFT JOIN ".MAIN_DB_PREFIX."mmimail_location l ON l.fk_message = m.rowid";
-	$sql .= " LEFT JOIN ".MAIN_DB_PREFIX."mmimail_address a ON a.rowid = m.fk_sender_address";
-	$sql .= " LEFT JOIN ".MAIN_DB_PREFIX."mmimail_body b ON b.fk_message = m.rowid";
+	// EXISTS plutôt que LEFT JOIN + DISTINCT sur les emplacements (RM3333).
+	// Un message présent dans deux dossiers sortait deux fois, et le DISTINCT
+	// forçait un tri de l'ensemble : mesuré 197 ms pour une page de 50 sur
+	// 77 324 messages, contre 8 ms ainsi — et 24 ms à la page 1400. Les
+	// jointures qui restent (adresse, corps) sont des 1-à-1 : elles ne
+	// dupliquent rien et ne coûtent rien.
+	$sql = " FROM ".$P."mmimail_message m";
+	$sql .= " LEFT JOIN ".$P."mmimail_address a ON a.rowid = m.fk_sender_address";
+	$sql .= " LEFT JOIN ".$P."mmimail_body b ON b.fk_message = m.rowid";
 	$sql .= " WHERE 1 = 1";
-	$sql .= $acl->sqlFilter($user, 'l');
+	$sql .= $acl->sqlFilterExists($user, 'm');
 
 	if (!empty($filters['element_type']) && !empty($filters['fk_element'])) {
-		$sql .= " AND EXISTS (SELECT 1 FROM ".MAIN_DB_PREFIX."mmimail_message_link ml";
+		$sql .= " AND EXISTS (SELECT 1 FROM ".$P."mmimail_message_link ml";
 		$sql .= " WHERE ml.fk_message = m.rowid AND ml.element_type = '".$db->escape($filters['element_type'])."'";
 		$sql .= " AND ml.fk_element = ".(int) $filters['fk_element'].")";
 	}
+	// Les filtres d'emplacement passent par un seul EXISTS : exiger le MÊME
+	// emplacement pour le compte ET le dossier, sinon un message rangé dans le
+	// dossier d'une autre boîte ressortirait.
+	$loc = array();
 	if (!empty($filters['fk_account'])) {
-		$sql .= " AND l.fk_account = ".(int) $filters['fk_account'];
+		$loc[] = " AND lf.fk_account = ".(int) $filters['fk_account'];
 	}
 	if (!empty($filters['folder'])) {
-		$sql .= " AND l.folder = '".$db->escape($filters['folder'])."'";
+		$loc[] = " AND lf.folder = '".$db->escape($filters['folder'])."'";
+	}
+	if (!empty($filters['unread'])) {
+		$loc[] = " AND lf.flag_seen = 0";
+	}
+	if (!empty($loc)) {
+		$sql .= " AND EXISTS (SELECT 1 FROM ".$P."mmimail_location lf";
+		$sql .= " WHERE lf.fk_message = m.rowid AND lf.state <> 'deleted'";
+		$sql .= implode('', $loc).")";
 	}
 	if (!empty($filters['direction'])) {
 		$sql .= " AND m.direction = '".$db->escape($filters['direction'])."'";
@@ -52,7 +67,14 @@ function mmimailListSql($db, User $user, $filters = array())
 	if (!empty($filters['search'])) {
 		$search = $db->escape($filters['search']);
 		$sql .= " AND (m.subject LIKE '%".$search."%' OR b.body_text LIKE '%".$search."%'";
-		$sql .= " OR a.email LIKE '%".$search."%')";
+		$sql .= " OR a.email LIKE '%".$search."%'";
+		// La recherche porte aussi sur les destinataires : chercher le nom d'un
+		// client ne doit pas échouer parce qu'il était en destinataire et non en
+		// expéditeur.
+		$sql .= " OR EXISTS (SELECT 1 FROM ".$P."mmimail_recipient r";
+		$sql .= "   INNER JOIN ".$P."mmimail_address ra ON ra.rowid = r.fk_address";
+		$sql .= "   WHERE r.fk_message = m.rowid AND (ra.email LIKE '%".$search."%'";
+		$sql .= "     OR ra.display_name_last LIKE '%".$search."%')))";
 	}
 
 	return $sql;
