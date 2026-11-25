@@ -96,3 +96,18 @@ MMIExchangeOut=envoyé
 MMIExchangeIn=reçu
 # RM3407 — expliquer l'absence d'exemplaire IMAP
 MMIMailNoLocationNotice=Cet email a été repris de l'agenda Dolibarr : il n'existe dans aucune boîte de messagerie collectée. Le texte ci-dessous est celui qu'avait enregistré l'agenda ; l'original et les pièces jointes ne peuvent donc pas être relus sur le serveur.
+# RM3333 — webmail en lecture
+MMIMailWebmail=Webmail
+MMIMailFolders=Dossiers
+MMIMailNoFolder=Aucun dossier collecté
+MMIMailAllFolders=Tous les dossiers
+MMIMailAllMessages=Tous les messages
+MMIMailUnreadOnly=Non lus seulement
+MMIMailOpenFullView=Ouvrir la fiche complète
+MMIMailBodyTruncated=Le texte enregistré a été tronqué à la collecte ; l'original reste complet sur le serveur.
+MMIMailCc=Copie
+MMIMailBcc=Copie cachée
+MMIMailRefreshFolder=Rafraîchir ce dossier
+MMIMailRefreshDone=Rafraîchissement terminé : %s nouveau(x) message(s).
+MMIMailRefreshFailed=Rafraîchissement impossible : %s
+MMIMailRefreshPickAccount=Choisir une boîte avant de rafraîchir un dossier.

@@ -81,6 +81,76 @@ function mmimailListSql($db, User $user, $filters = array())
 }
 
 /**
+ * Les destinataires d'un message, par nature.
+ *
+ * Extrait de la fiche de consultation pour que le webmail n'en fasse pas une
+ * seconde version (RM3333) : deux lectures du même contenu finissent toujours
+ * par afficher deux choses différentes.
+ *
+ * @param  DoliDB $db         Base
+ * @param  int    $fk_message Message
+ * @return array              ['to' => [...], 'cc' => [...], 'bcc' => [...]]
+ */
+function mmimailRecipientsOf($db, $fk_message)
+{
+	$out = array('to' => array(), 'cc' => array(), 'bcc' => array());
+	$sql = "SELECT r.kind, a.email, a.display_name_last FROM ".MAIN_DB_PREFIX."mmimail_recipient r";
+	$sql .= " INNER JOIN ".MAIN_DB_PREFIX."mmimail_address a ON a.rowid = r.fk_address";
+	$sql .= " WHERE r.fk_message = ".(int) $fk_message;
+	$sql .= " ORDER BY r.kind, a.email";
+	$resql = $db->query($sql);
+	while ($resql && ($row = $db->fetch_object($resql))) {
+		$kind = isset($out[$row->kind]) ? $row->kind : 'to';
+		$out[$kind][] = ($row->display_name_last !== '' && $row->display_name_last !== null)
+			? $row->display_name_last.' <'.$row->email.'>'
+			: (string) $row->email;
+	}
+
+	return $out;
+}
+
+/**
+ * Les pièces jointes d'un message, prêtes à afficher.
+ *
+ * Le lien de téléchargement n'existe que si le message a un emplacement
+ * lisible : les pièces jointes ne sont PAS stockées, elles sont relues en IMAP
+ * à la demande. Un envoi repris de l'agenda (RM3347) n'en a donc aucune à
+ * offrir, et proposer un lien mort serait pire que ne rien proposer.
+ *
+ * @param  DoliDB $db          Base
+ * @param  int    $fk_message  Message
+ * @param  bool   $downloadable Le message a-t-il un emplacement lisible
+ * @return string              Code HTML, ou '' s'il n'y a pas de pièce jointe
+ */
+function mmimailAttachmentsHtml($db, $fk_message, $downloadable = true)
+{
+	global $langs;
+
+	$sql = "SELECT rowid, filename, mimetype, filesize, part_id FROM ".MAIN_DB_PREFIX."mmimail_attachment";
+	$sql .= " WHERE fk_message = ".(int) $fk_message." ORDER BY rowid";
+	$resql = $db->query($sql);
+	$lignes = array();
+	while ($resql && ($att = $db->fetch_object($resql))) {
+		$nom = dol_escape_htmltag((string) $att->filename);
+		$taille = ' <span class="opacitymedium small">'.mmimailHumanSize((int) $att->filesize).'</span>';
+		if ($downloadable && (string) $att->part_id !== '') {
+			$url = dol_buildpath('/mmimail/mmimail_attachment.php', 1)
+				.'?id='.(int) $fk_message.'&attid='.(int) $att->rowid.'&token='.newToken();
+			$lignes[] = '<a href="'.$url.'">📎 '.$nom.'</a>'.$taille;
+		} else {
+			// Pas de lien : dire pourquoi plutôt que d'afficher un nom inerte.
+			$lignes[] = '<span title="'.dol_escape_htmltag($langs->trans("MMIMailNoLocationNotice")).'">📎 '
+				.$nom.'</span>'.$taille;
+		}
+	}
+	if (empty($lignes)) {
+		return '';
+	}
+
+	return implode('<br>', $lignes);
+}
+
+/**
  * Rattachements d'un message, sous forme de liens cliquables.
  *
  * @param  DoliDB $db         Base

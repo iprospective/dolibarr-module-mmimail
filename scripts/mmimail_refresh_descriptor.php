@@ -29,6 +29,10 @@
  *   php8.3 scripts/mmimail_refresh_descriptor.php --check    # dit l'écart, n'écrit rien
  *   php8.3 scripts/mmimail_refresh_descriptor.php --apply    # resynchronise
  *
+ * Couvre les onglets, les module_parts (hooks) et les MENUS. Les menus ont été
+ * ajoutés en RM3333 : le piège de RM3375 avait un troisième endroit, et le menu
+ * du webmail manquait en base sans que rien ne le signale.
+ *
  * Sortie : 0 si la base est conforme (ou l'a été rendue), 1 s'il reste un écart
  * — utilisable tel quel dans une procédure de mise à jour.
  */
@@ -85,6 +89,11 @@ $err += (int) $module->delete_tabs();
 $err += (int) $module->insert_tabs();
 $err += (int) $module->delete_module_parts();
 $err += (int) $module->insert_module_parts();
+// Les MENUS aussi (RM3333) : une entrée ajoutée au descripteur après
+// l'activation n'apparaît jamais, et la page reste inaccessible alors qu'elle
+// existe. `delete_menus` ne touche que les entrées de ce module.
+$err += (int) $module->delete_menus();
+$err += (int) $module->insert_menus();
 
 if ($err) {
 	print "\n✗ ".$err." erreur(s) pendant la resynchronisation : ".$module->error."\n";

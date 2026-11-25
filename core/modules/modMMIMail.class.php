@@ -199,6 +199,27 @@ class modMMIMail extends DolibarrModules
 			'target'   => '',
 			'user'     => 2,
 		);
+		// Le webmail (RM3333) : lecture des boîtes, dossier par dossier.
+		//
+		// Le droit demandé est `message.read`, le MÊME que la page vérifie. Le
+		// droit dédié `webmail.use` couvre les gestes d'écriture — répondre,
+		// déplacer, supprimer (RM3334, RM3335) — et sera exigé par ces lots.
+		// Un menu plus restrictif que sa page laisserait une porte ouverte par
+		// l'URL tout en cachant le chemin : l'inverse de ce qu'on veut.
+		$this->menu[$r++] = array(
+			'fk_menu'  => 'fk_mainmenu=mmimail',
+			'type'     => 'left',
+			'titre'    => 'MMIMailWebmail',
+			'mainmenu' => 'mmimail',
+			'leftmenu' => 'mmimail_webmail',
+			'url'      => '/mmimail/mmimail_webmail.php',
+			'langs'    => 'mmimail@mmimail',
+			'position' => 1000 + $r,
+			'enabled'  => '$conf->mmimail->enabled',
+			'perms'    => '$user->rights->mmimail->message->read',
+			'target'   => '',
+			'user'     => 2,
+		);
 		$this->menu[$r++] = array(
 			'fk_menu'  => 'fk_mainmenu=mmimail',
 			'type'     => 'left',
