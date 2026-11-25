@@ -210,3 +210,74 @@ MmimailTestRun::ok(strpos($lib, 'LEFT JOIN '.'".MAIN_DB_PREFIX."'.'mmimail_locat
 	'la liste joint les emplacements en LEFT JOIN');
 MmimailTestRun::ok(strpos($lib, 'INNER JOIN '.'".MAIN_DB_PREFIX."'.'mmimail_location') === false,
 	'et plus en INNER — c\'est ce qui masquait les messages repris');
+
+MmimailTestRun::group('Agenda puis collecte : rattacher, pas dupliquer');
+
+// Ce qui va arriver pour de vrai sur ~65 000 emails. Neuf comptes ont une
+// configuration multismtp et déposent bien une copie dans leur dossier Sent
+// (vérifié avec le demandeur le 2026-11-25) ; ces boîtes ne sont pas encore
+// collectées. Quand elles le seront, la collecte retrouvera des emails DÉJÀ
+// importés depuis l'agenda.
+//
+// Ce n'est pas un doublon à craindre mais une réconciliation à réussir : la
+// copie déposée porte le MÊME Message-ID que celui enregistré dans l'agenda —
+// CMailFile écrit `Message-ID: <$this->msgid>` et actions_sendmails stocke ce
+// même `$mailfile->msgid` dans `actioncomm.email_msgid`. Le message doit donc
+// gagner un emplacement, pas un jumeau. Et il y gagne son original relisible.
+
+$suffixe = dol_print_date(dol_now(), '%Y%m%d%H%M%S').'-'.mt_rand(1000, 9999);
+$msgid = time().'.phpmail-dolibarr-pro999999@test-'.$suffixe;
+
+$evenement = array(
+	'id' => 0,
+	'datep' => dol_print_date(dol_now(), '%Y-%m-%d %H:%M:%S'),
+	'label' => 'Envoi mail : Devis de test',
+	'note' => '<p>Corps de test agenda puis collecte.</p>',
+	'email_msgid' => $msgid,
+	'email_subject' => 'Devis de test '.$suffixe,
+	'email_from' => 'David <david@exemple-interne.fr>',
+	'email_to' => 'Client Test <client-'.$suffixe.'@exemple.test>',
+	'email_tocc' => '', 'email_tobcc' => '', 'email_sender' => '',
+	'fk_soc' => 0, 'fk_contact' => 0, 'fk_project' => 0,
+	'fk_element' => 0, 'elementtype' => '',
+);
+
+// 1. L'import depuis l'agenda : un message, aucun emplacement.
+$data = MmimailAgenda::buildData($evenement);
+$msg = new MmimailMessage($db);
+$idAgenda = $msg->store($data, null);
+MmimailTestRun::ok($idAgenda > 0, 'l\'email de l\'agenda est importé');
+
+$r = $db->query("SELECT COUNT(*) n FROM ".MAIN_DB_PREFIX."mmimail_location WHERE fk_message = ".(int) $idAgenda);
+MmimailTestRun::same(0, (int) $db->fetch_object($r)->n, 'et il n\'a aucun emplacement');
+
+// 2. La collecte retrouve le même message dans le dossier Sent du commercial.
+$compte = $db->query("SELECT rowid FROM ".MAIN_DB_PREFIX."mmimail_account LIMIT 1");
+$fkCompte = ($o = $db->fetch_object($compte)) ? (int) $o->rowid : 0;
+$emplacement = array('fk_account' => $fkCompte, 'folder' => 'Sent/'.date('Y'),
+	'uidvalidity' => 1695196460, 'uid' => mt_rand(900000, 999999),
+	'flags' => array('\\Seen'), 'state' => 'present');
+$idCollecte = $msg->store($data, $emplacement);
+
+MmimailTestRun::same($idAgenda, $idCollecte,
+	'la collecte REJOINT le message importé — pas de second message');
+$r = $db->query("SELECT COUNT(*) n FROM ".MAIN_DB_PREFIX."mmimail_message WHERE message_id = '".$db->escape($msgid)."'");
+MmimailTestRun::same(1, (int) $db->fetch_object($r)->n, 'un seul message porte ce Message-ID');
+$r = $db->query("SELECT COUNT(*) n FROM ".MAIN_DB_PREFIX."mmimail_location WHERE fk_message = ".(int) $idAgenda);
+MmimailTestRun::same(1, (int) $db->fetch_object($r)->n,
+	'il a maintenant son emplacement : l\'original devient relisible');
+
+// 3. Un second passage de collecte ne crée rien de plus.
+$idRejoue = $msg->store($data, $emplacement);
+MmimailTestRun::same($idAgenda, $idRejoue, 'une collecte rejouée ne duplique rien');
+$r = $db->query("SELECT COUNT(*) n FROM ".MAIN_DB_PREFIX."mmimail_location WHERE fk_message = ".(int) $idAgenda);
+MmimailTestRun::same(1, (int) $db->fetch_object($r)->n, 'ni l\'emplacement');
+
+// Ménage : ce cas écrit en base, il ne doit pas polluer les mesures du parc.
+$db->query("DELETE FROM ".MAIN_DB_PREFIX."mmimail_location WHERE fk_message = ".(int) $idAgenda);
+$db->query("DELETE FROM ".MAIN_DB_PREFIX."mmimail_recipient WHERE fk_message = ".(int) $idAgenda);
+$db->query("DELETE FROM ".MAIN_DB_PREFIX."mmimail_body WHERE fk_message = ".(int) $idAgenda);
+$db->query("DELETE FROM ".MAIN_DB_PREFIX."mmimail_message_link WHERE fk_message = ".(int) $idAgenda);
+$db->query("DELETE FROM ".MAIN_DB_PREFIX."mmimail_message WHERE rowid = ".(int) $idAgenda);
+$r = $db->query("SELECT COUNT(*) n FROM ".MAIN_DB_PREFIX."mmimail_message WHERE rowid = ".(int) $idAgenda);
+MmimailTestRun::same(0, (int) $db->fetch_object($r)->n, 'le cas de test est nettoyé derrière lui');
