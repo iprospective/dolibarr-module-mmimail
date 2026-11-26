@@ -83,7 +83,10 @@ php8.3 scripts/mmimail_refresh_descriptor.php --apply    # resynchronise
 ```
 
 `--check` sort en 1 s'il reste un écart : utilisable tel quel dans une procédure
-de mise en production. Le contrôle vérifie aussi que la page de chaque onglet
+de mise en production. Il couvre **les onglets, les hooks et les menus** — les
+menus ont été ajoutés en RM3333, après qu'une entrée déclarée au descripteur est
+restée absente de la base, laissant une page inaccessible sans que rien ne le
+signale. Le contrôle vérifie aussi que la page de chaque onglet
 **existe sur le disque** — un onglet dont la chaîne est correcte mais dont la
 page a disparu mène l'utilisateur à une erreur, et c'est précisément ce qui
 s'était produit.
@@ -158,3 +161,46 @@ repris (37 166 importés en deux passes, le reste déjà présent), 74 051 notes
 vidées, **148,3 Mo libérés**, et **74 051 événements d'agenda intacts** — aucun
 libellé perdu, 69 294 liens vers un document conservés. Le texte occupe 84 Mo
 dans mmimail au lieu de 148 : le HTML des notes a été retiré.
+
+## Le webmail (RM3333, lecture)
+
+`mmimail_webmail.php` — trois zones sur une page : les dossiers, la liste du
+dossier courant, le message ouvert. Accessible par le menu du module, droit
+`message.read`.
+
+**Chaque geste est un lien.** Pas de framework, pas d'appel asynchrone : l'URL
+est partageable et le bouton « retour » du navigateur fonctionne. C'est ce qui
+manque le plus souvent aux webmails intégrés.
+
+**Tout se lit dans l'index.** Le serveur IMAP n'est sollicité que sur demande
+explicite : relire un original, télécharger une pièce jointe, rafraîchir un
+dossier. Une boîte injoignable n'empêche donc pas de consulter le courrier déjà
+collecté — et ouvrir une page ne coûte aucune connexion.
+
+**Rafraîchir un dossier** déclenche une passe de synchronisation *bornée* à ce
+dossier et à 50 messages (`MMIMAIL_WEBMAIL_REFRESH_LIMIT`) : le geste sert à
+voir le message qui vient d'arriver, pas à rattraper un retard de collecte. Une
+page web qui lance une passe illimitée finit par expirer à moitié du travail.
+
+**Les droits s'appliquent aux trois niveaux** — arborescence, liste, message. Un
+filtre posé sur la seule liste laisserait deviner le reste en jouant sur l'URL ;
+et un compte demandé sans y avoir droit est refusé, pas silencieusement ignoré.
+
+### Sur la performance
+
+Le ticket prévoyait une pagination par curseur pour éviter l'OFFSET profond.
+Mesure faite avant d'écrire : l'OFFSET ne coûtait rien (180 ms à 70 000 comme à
+0). Le coût venait du `LEFT JOIN` sur les emplacements et du `DISTINCT` qu'il
+impose, qui force un tri de tout l'ensemble.
+
+La sélection passe donc par `EXISTS` (`MmimailAcl::sqlFilterExists`) :
+
+| cas | avant | après |
+|---|---|---|
+| liste générale, page 1 | 197 ms | **5 ms** |
+| liste générale, page 1400 | — | 77 ms |
+| un dossier | — | 9 ms |
+| un dossier avec recherche | — | 26 ms |
+
+Pas de pagination par curseur : elle aurait ajouté de la complexité pour un
+problème qui ne se manifeste pas.

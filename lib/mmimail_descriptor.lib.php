@@ -130,6 +130,51 @@ function mmimailParseStoredHooks($raw)
 }
 
 /**
+ * Entrées de menu attendues par le descripteur, par leur URL.
+ *
+ * L'URL identifie une entrée mieux que son libellé : deux entrées partagent
+ * souvent le même titre (une en haut, une à gauche), et le libellé est une clé
+ * de traduction qui peut changer sans que l'entrée bouge.
+ *
+ * @param  object $module Instance du descripteur
+ * @return array          URLs attendues, dédoublonnées
+ */
+function mmimailExpectedMenuUrls($module)
+{
+	$out = array();
+	foreach ((array) $module->menu as $entry) {
+		if (is_array($entry) && !empty($entry['url'])) {
+			$out[] = (string) $entry['url'];
+		}
+	}
+
+	return array_values(array_unique($out));
+}
+
+/**
+ * Entrées de menu réellement enregistrées pour ce module.
+ *
+ * @param  DoliDB $db     Base
+ * @param  int    $entity Entité
+ * @return array          URLs présentes, dédoublonnées
+ */
+function mmimailStoredMenuUrls($db, $entity = 1)
+{
+	$out = array();
+	$sql = "SELECT url FROM ".MAIN_DB_PREFIX."menu";
+	$sql .= " WHERE module = 'mmimail' AND entity = ".((int) $entity);
+	$resql = $db->query($sql);
+	while ($resql && ($obj = $db->fetch_object($resql))) {
+		$url = (string) $obj->url;
+		if ($url !== '') {
+			$out[] = $url;
+		}
+	}
+
+	return array_values(array_unique($out));
+}
+
+/**
  * URL portée par une chaîne d'onglet, sans ses paramètres.
  *
  * Le format Dolibarr est « objet:+code:Titre:langs:condition:url », mais la
@@ -166,7 +211,7 @@ function mmimailTabTarget($tab)
  * @param  callable|null $exists        fn(string $path): bool
  * @return array                        Détail de l'écart
  */
-function mmimailDescriptorCompare($expectedTabs, $storedTabs, $expectedHooks, $storedHooks, $exists = null)
+function mmimailDescriptorCompare($expectedTabs, $storedTabs, $expectedHooks, $storedHooks, $exists = null, $expectedMenus = null, $storedMenus = null)
 {
 	$expectedTabs = array_values((array) $expectedTabs);
 	$storedTabs = array_values((array) $storedTabs);
@@ -190,11 +235,27 @@ function mmimailDescriptorCompare($expectedTabs, $storedTabs, $expectedHooks, $s
 	$hooksMissing = array_values(array_diff($hooksExpected, $hooksStored));
 	$hooksStale = array_values(array_diff($hooksStored, $hooksExpected));
 
+	// Les MENUS (RM3333) : une entrée ajoutée au descripteur après l'activation
+	// du module n'apparaît jamais, exactement comme un onglet. Le piège de
+	// RM3375 avait un troisième endroit, que je n'avais pas couvert — le menu
+	// du webmail manquait en base sans que l'outil le dise.
+	$menusMissing = array();
+	$menusStale = array();
+	if ($expectedMenus !== null && $storedMenus !== null) {
+		$menusMissing = array_values(array_diff((array) $expectedMenus, (array) $storedMenus));
+		$menusStale = array_values(array_diff((array) $storedMenus, (array) $expectedMenus));
+	}
+
 	$drift = (!empty($missing) || !empty($stale) || !empty($dead)
-		|| !empty($hooksMissing) || !empty($hooksStale));
+		|| !empty($hooksMissing) || !empty($hooksStale)
+		|| !empty($menusMissing) || !empty($menusStale));
 
 	return array(
 		'drift'          => $drift,
+		'menus_expected' => (array) $expectedMenus,
+		'menus_stored'   => (array) $storedMenus,
+		'menus_missing'  => $menusMissing,
+		'menus_stale'    => $menusStale,
 		'tabs_expected'  => $expectedTabs,
 		'tabs_stored'    => $storedTabs,
 		'tabs_missing'   => $missing,
@@ -225,7 +286,9 @@ function mmimailDescriptorDiff($db, $module, $entity = 1)
 		mmimailStoredHooks($db, $entity),
 		function ($path) use ($root) {
 			return file_exists($root.$path);
-		}
+		},
+		mmimailExpectedMenuUrls($module),
+		mmimailStoredMenuUrls($db, $entity)
 	);
 }
 
@@ -244,6 +307,10 @@ function mmimailDescriptorPrint($diff, $title = 'Descripteur')
 	print '  hooks   : '.(count($diff['hooks_stored']) ? implode(', ', $diff['hooks_stored']) : '(aucun)')
 		.' en base, '.(count($diff['hooks_expected']) ? implode(', ', $diff['hooks_expected']) : '(aucun)')
 		." attendu(s)\n";
+	if (isset($diff['menus_expected'])) {
+		print '  menus   : '.count((array) $diff['menus_stored']).' en base, '
+			.count((array) $diff['menus_expected'])." attendu(s)\n";
+	}
 
 	foreach ($diff['tabs_dead'] as $target) {
 		print '  ✗ onglet vers une page INEXISTANTE : '.$target
@@ -261,6 +328,13 @@ function mmimailDescriptorPrint($diff, $title = 'Descripteur')
 	}
 	foreach ($diff['hooks_stale'] as $h) {
 		print '  ⚠ hook en base que le descripteur ne déclare plus : '.$h."\n";
+	}
+	foreach ((array) (isset($diff['menus_missing']) ? $diff['menus_missing'] : array()) as $u) {
+		print '  ✗ entrée de menu déclarée mais absente de la base : '.$u
+			." — la page existe et rien n'y mène\n";
+	}
+	foreach ((array) (isset($diff['menus_stale']) ? $diff['menus_stale'] : array()) as $u) {
+		print '  ⚠ entrée de menu en base que le descripteur ne déclare plus : '.$u."\n";
 	}
 	if (empty($diff['drift'])) {
 		print "  ✓ base conforme au descripteur\n";
