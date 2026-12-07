@@ -1,0 +1,186 @@
+<?php
+/* Copyright (C) 2026 MMI Mathieu Moulin iProspective <contact@iprospective.fr>
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/**
+ * \file    htdocs/custom/mmimail/scripts/mmimail_account_add.php
+ * \ingroup mmimail
+ * \brief   Crée un compte de messagerie en ligne de commande (RM3346).
+ *
+ * La page de configuration suffit pour un usage normal. Cet outil sert aux cas
+ * où l'interface ne convient pas : préparer un compte de TEST sur un
+ * environnement, rejouer une configuration à l'identique, ou scripter une
+ * installation.
+ *
+ * **Les mots de passe ne se passent JAMAIS en argument** : `ps` les montrerait à
+ * tout utilisateur de la machine, et l'historique du shell les garderait. Ils se
+ * donnent par variable d'environnement, ou sur l'entrée standard.
+ *
+ *   MMIMAIL_IMAP_PASSWORD='…' MMIMAIL_SMTP_PASSWORD='…' \
+ *     php8.3 scripts/mmimail_account_add.php \
+ *       --email test@exemple.fr --label 'Boîte de test' \
+ *       --imap-host mail.exemple.fr --smtp-host mail.exemple.fr --write
+ *
+ *   # ou, sans laisser de trace dans l'environnement :
+ *   printf 'motdepasse\n' | php8.3 scripts/mmimail_account_add.php --email … --password-stdin --write
+ *
+ * Sans `--write`, rien n'est écrit. Le compte est créé **inactif** sauf
+ * `--active` : une collecte qui démarre seule est difficile à arrêter.
+ *
+ * Par défaut IMAP 993/ssl et SMTP 465/ssl — les ports chiffrés. Pour les changer,
+ * `--imap-port` / `--smtp-port` et `--imap-encryption` / `--smtp-encryption`.
+ */
+
+if (substr(php_sapi_name(), 0, 3) !== 'cli') {
+	print "Ce script s'exécute en ligne de commande.\n";
+	exit(1);
+}
+
+$path = dirname(__FILE__).'/';
+require_once $path.'../../../master.inc.php';
+dol_include_once('/mmimail/class/mmimailaccount.class.php');
+
+global $db, $conf, $user;
+
+$o = array('email' => '', 'label' => '', 'imap_host' => '', 'imap_port' => 993,
+	'imap_encryption' => 'ssl', 'imap_login' => '', 'smtp_host' => '', 'smtp_port' => 465,
+	'smtp_encryption' => 'ssl', 'smtp_login' => '', 'from_name' => '', 'owner' => 0,
+	'active' => 0, 'write' => false, 'stdin' => false);
+
+$n = count($argv);
+for ($i = 1; $i < $n; $i++) {
+	$a = $argv[$i];
+	$suivant = ($i + 1 < $n) ? $argv[$i + 1] : '';
+	switch ($a) {
+		case '--email': $o['email'] = $suivant; $i++; break;
+		case '--label': $o['label'] = $suivant; $i++; break;
+		case '--imap-host': $o['imap_host'] = $suivant; $i++; break;
+		case '--imap-port': $o['imap_port'] = (int) $suivant; $i++; break;
+		case '--imap-encryption': $o['imap_encryption'] = $suivant; $i++; break;
+		case '--imap-login': $o['imap_login'] = $suivant; $i++; break;
+		case '--smtp-host': $o['smtp_host'] = $suivant; $i++; break;
+		case '--smtp-port': $o['smtp_port'] = (int) $suivant; $i++; break;
+		case '--smtp-encryption': $o['smtp_encryption'] = $suivant; $i++; break;
+		case '--smtp-login': $o['smtp_login'] = $suivant; $i++; break;
+		case '--from-name': $o['from_name'] = $suivant; $i++; break;
+		case '--owner': $o['owner'] = (int) $suivant; $i++; break;
+		case '--active': $o['active'] = 1; break;
+		case '--write': $o['write'] = true; break;
+		case '--password-stdin': $o['stdin'] = true; break;
+		default:
+			if (strpos($a, '--password') === 0) {
+				// Refus explicite : mieux vaut un message clair qu'un secret qui
+				// se retrouve dans `ps` et dans l'historique du shell.
+				print "Refusé : un mot de passe ne se passe pas en argument.\n";
+				print "Utiliser MMIMAIL_IMAP_PASSWORD / MMIMAIL_SMTP_PASSWORD, ou --password-stdin.\n";
+				exit(1);
+			}
+	}
+}
+
+if ($o['email'] === '') {
+	print "Usage : --email <adresse> [--label …] [--imap-host …] [--smtp-host …] --write\n";
+	print "Mots de passe : MMIMAIL_IMAP_PASSWORD / MMIMAIL_SMTP_PASSWORD, ou --password-stdin.\n";
+	exit(1);
+}
+
+$imapPass = (string) getenv('MMIMAIL_IMAP_PASSWORD');
+$smtpPass = (string) getenv('MMIMAIL_SMTP_PASSWORD');
+if ($o['stdin']) {
+	// Une seule ligne, pour les deux : le cas courant est un compte où IMAP et
+	// SMTP partagent le même mot de passe.
+	$lu = trim((string) fgets(STDIN));
+	if ($lu !== '') {
+		$imapPass = $lu;
+		$smtpPass = $lu;
+	}
+}
+
+// Valeurs déduites, pour n'avoir à donner que l'essentiel.
+if ($o['label'] === '') {
+	$o['label'] = $o['email'];
+}
+if ($o['imap_login'] === '') {
+	$o['imap_login'] = $o['email'];
+}
+if ($o['smtp_login'] === '') {
+	$o['smtp_login'] = $o['email'];
+}
+if ($o['from_name'] === '') {
+	$o['from_name'] = $o['label'];
+}
+if ($o['smtp_host'] === '' && $o['imap_host'] !== '') {
+	$o['smtp_host'] = $o['imap_host'];
+}
+
+print "== Compte à créer ==\n";
+print '  adresse   : '.$o['email']."\n";
+print '  libellé   : '.$o['label']."\n";
+print '  IMAP      : '.($o['imap_host'] !== '' ? $o['imap_host'] : '(aucun)')
+	.':'.$o['imap_port'].' '.($o['imap_encryption'] !== '' ? $o['imap_encryption'] : 'EN CLAIR')
+	.' login='.$o['imap_login']."\n";
+print '  SMTP      : '.($o['smtp_host'] !== '' ? $o['smtp_host'] : '(aucun)')
+	.':'.$o['smtp_port'].' '.($o['smtp_encryption'] !== '' ? $o['smtp_encryption'] : 'EN CLAIR')
+	.' login='.$o['smtp_login']."\n";
+print '  mdp IMAP  : '.($imapPass !== '' ? 'fourni ('.strlen($imapPass).' caractères)' : 'ABSENT')."\n";
+print '  mdp SMTP  : '.($smtpPass !== '' ? 'fourni ('.strlen($smtpPass).' caractères)' : 'ABSENT')."\n";
+print '  actif     : '.($o['active'] ? 'oui' : 'non (à activer après vérification)')."\n";
+
+if ($o['imap_encryption'] === '' || $o['smtp_encryption'] === '') {
+	print "\n  ⚠ Une connexion en clair est demandée : le mot de passe circulera en clair\n";
+	print "    sur le réseau. Acceptable seulement si le serveur est sur la même machine.\n";
+}
+if ($imapPass === '' && $o['imap_host'] !== '') {
+	print "\n  ⚠ Serveur IMAP sans mot de passe : ni la collecte ni le dépôt ne fonctionneront.\n";
+}
+
+// Un doublon d'adresse ferait deux comptes pour une boîte, donc deux collectes.
+$existe = 0;
+$resql = $db->query("SELECT rowid FROM ".MAIN_DB_PREFIX."mmimail_account"
+	." WHERE LOWER(email) = '".$db->escape(strtolower($o['email']))."'");
+if ($resql && ($x = $db->fetch_object($resql))) {
+	$existe = (int) $x->rowid;
+}
+if ($existe > 0) {
+	print "\n✗ Un compte existe déjà pour cette adresse (n° ".$existe.").\n";
+	print "  Le modifier depuis la page de configuration plutôt que d'en créer un second :\n";
+	print "  deux comptes sur une même boîte, c'est deux collectes et des doublons.\n";
+	$db->close();
+	exit(1);
+}
+
+if (!$o['write']) {
+	print "\n(--write absent : rien n'a été écrit)\n";
+	$db->close();
+	exit(0);
+}
+
+$account = new MmimailAccount($db);
+$account->label = $o['label'];
+$account->email = $o['email'];
+$account->imap_host = $o['imap_host'];
+$account->imap_port = $o['imap_port'];
+$account->imap_encryption = $o['imap_encryption'];
+$account->imap_login = $o['imap_login'];
+$account->imap_password = $imapPass;
+$account->smtp_host = $o['smtp_host'];
+$account->smtp_port = $o['smtp_port'];
+$account->smtp_encryption = $o['smtp_encryption'];
+$account->smtp_login = $o['smtp_login'];
+$account->smtp_password = $smtpPass;
+$account->from_name = $o['from_name'];
+$account->fk_user_owner = $o['owner'];
+$account->active = $o['active'];
+
+$res = $account->create($user);
+if ($res > 0) {
+	print "\n✓ compte ".$res." créé".($o['active'] ? '' : ' (inactif)').
+		". Mots de passe chiffrés (dolEncrypt).\n";
+	$db->close();
+	exit(0);
+}
+
+print "\n✗ échec : ".$account->error."\n";
+$db->close();
+exit(1);
