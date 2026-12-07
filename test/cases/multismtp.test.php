@@ -94,3 +94,28 @@ $sansServeur = (object) array('email' => 'bruno@exemple-interne.fr', 'imap_serve
 MmimailTestRun::ok(in_array('pas de serveur IMAP, ni par utilisateur ni en configuration globale',
 	mmimailMultismtpGaps($sansServeur), true),
 	'aucun serveur nulle part : signalé, et distinctement du cas précédent');
+
+MmimailTestRun::group('multismtp — on ne reconduit pas une connexion en clair');
+
+// Le cas réel : multismtp en 143 sans TLS. Reprendre une configuration est
+// l'occasion de la corriger, pas de figer son défaut.
+$t = mmimailSecureImapTransport(143, 0);
+MmimailTestRun::same(993, $t['port'], '143 en clair devient 993');
+MmimailTestRun::same('ssl', $t['encryption'], 'et le transport devient ssl');
+MmimailTestRun::ok(!empty($t['changed']), 'le changement est signalé, pas silencieux');
+
+// Une configuration déjà chiffrée n'est pas touchée : son port est le bon.
+$t2 = mmimailSecureImapTransport(143, 1);
+MmimailTestRun::same('ssl', $t2['encryption'], 'un tls déjà posé est conservé');
+MmimailTestRun::ok(empty($t2['changed']), 'et rien n\'est signalé comme changé');
+
+// Le repli explicite, pour un serveur qui n'écouterait vraiment que 143.
+$t3 = mmimailSecureImapTransport(143, 0, true);
+MmimailTestRun::same(143, $t3['port'], '--keep-plaintext conserve le port 143');
+MmimailTestRun::same('', $t3['encryption'], 'et l\'absence de chiffrement');
+MmimailTestRun::ok(empty($t3['changed']), 'sans prétendre avoir changé quoi que ce soit');
+
+// Port absent : on ne doit pas produire un port 0.
+MmimailTestRun::same(993, mmimailSecureImapTransport(0, 0)['port'], 'port absent → 993');
+MmimailTestRun::same(143, mmimailSecureImapTransport(0, 0, true)['port'],
+	'port absent avec --keep-plaintext → 143, le défaut historique');

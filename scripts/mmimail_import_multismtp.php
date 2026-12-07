@@ -55,7 +55,8 @@ dol_include_once('/mmimail/lib/mmimail_multismtp.lib.php');
 
 global $db, $conf, $langs, $user;
 
-$opts = array('survey' => false, 'import' => false, 'disable' => false, 'write' => false);
+$opts = array('survey' => false, 'import' => false, 'disable' => false, 'write' => false,
+	'keep_plaintext' => false);
 foreach ($argv as $a) {
 	if ($a === '--survey') {
 		$opts['survey'] = true;
@@ -65,6 +66,8 @@ foreach ($argv as $a) {
 		$opts['disable'] = true;
 	} elseif ($a === '--write') {
 		$opts['write'] = true;
+	} elseif ($a === '--keep-plaintext') {
+		$opts['keep_plaintext'] = true;
 	}
 }
 if (!$opts['survey'] && !$opts['import'] && !$opts['disable']) {
@@ -128,8 +131,16 @@ print '  serveur : '.(getDolGlobalString('MULTISMTP_IMAP_CONF_SERVER') ?: '(aucu
 print '  port    : '.(getDolGlobalInt('MULTISMTP_IMAP_CONF_PORT') ?: '(défaut)')
 	.' | TLS : '.(getDolGlobalInt('MULTISMTP_IMAP_CONF_TLS') ? 'oui' : 'NON (connexion en clair)')."\n";
 if (!getDolGlobalInt('MULTISMTP_IMAP_CONF_TLS') && getDolGlobalString('MULTISMTP_IMAP_CONF_SERVER')) {
-	print "  → acceptable si le serveur est sur la MÊME machine ; à vérifier avant de\n";
-	print "    reprendre tel quel, mmimail sait faire du ssl/tls.\n";
+	$t = mmimailSecureImapTransport(getDolGlobalInt('MULTISMTP_IMAP_CONF_PORT'),
+		getDolGlobalInt('MULTISMTP_IMAP_CONF_TLS'), $opts['keep_plaintext']);
+	if (!empty($t['changed'])) {
+		print '  → les comptes seront créés en '.$t['port'].'/'.$t['encryption']
+			." et NON en clair : reprendre une configuration\n";
+		print "    est l'occasion de la corriger. Utiliser --keep-plaintext pour conserver\n";
+		print "    le réglage d'origine (si le serveur n'écoute vraiment que 143).\n";
+	} else {
+		print "  → conservé tel quel (--keep-plaintext).\n";
+	}
 }
 
 print "\n== Dépôt IMAP ==\n";
@@ -171,12 +182,12 @@ if ($opts['import']) {
 		$account->email = (string) $row->email;
 		$account->imap_host = (string) ($row->imap_server !== '' && $row->imap_server !== null
 			? $row->imap_server : getDolGlobalString('MULTISMTP_IMAP_CONF_SERVER'));
-		$account->imap_port = (int) ($row->imap_port ? $row->imap_port
-			: (getDolGlobalInt('MULTISMTP_IMAP_CONF_PORT') ? getDolGlobalInt('MULTISMTP_IMAP_CONF_PORT') : 993));
-		$account->imap_encryption = mmimailEncryptionFromFlags(
-			$row->imap_tls !== null && $row->imap_tls !== '' ? $row->imap_tls : getDolGlobalInt('MULTISMTP_IMAP_CONF_TLS'),
-			0
-		);
+		$portLu = (int) ($row->imap_port ? $row->imap_port : getDolGlobalInt('MULTISMTP_IMAP_CONF_PORT'));
+		$tlsLu = ($row->imap_tls !== null && $row->imap_tls !== '')
+			? $row->imap_tls : getDolGlobalInt('MULTISMTP_IMAP_CONF_TLS');
+		$transport = mmimailSecureImapTransport($portLu, $tlsLu, $opts['keep_plaintext']);
+		$account->imap_port = $transport['port'];
+		$account->imap_encryption = $transport['encryption'];
 		$account->imap_login = (string) ($row->imap_id !== '' ? $row->imap_id : $row->email);
 		$account->imap_password = (string) $row->imap_pw;
 		$account->smtp_host = (string) $row->smtp_server;
