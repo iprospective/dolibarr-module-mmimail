@@ -198,8 +198,10 @@ if ($opts['import']) {
 		$account->from_name = $account->label;
 		$account->fk_user_owner = (int) $row->fk_user;
 		// Créé INACTIF : un compte importé n'a jamais été testé, et une collecte
-		// qui démarre seule sur quinze boîtes d'un coup est difficile à arrêter.
-		$account->active = 0;
+		// qui démarre seule sur huit boîtes d'un coup est difficile à arrêter.
+		// Par `sync_state` : il n'y a pas de propriété `active` sur la classe,
+		// et l'affecter ne faisait rien (le défaut SQL sauvait les apparences).
+		$account->sync_state = MmimailAccount::STATE_DISABLED;
 
 		$res = $account->create($user);
 		if ($res > 0) {

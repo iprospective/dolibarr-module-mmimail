@@ -65,7 +65,19 @@ class MmimailAcl
 			return self::$cache[$key];
 		}
 
-		// Sa propre boîte.
+		// Sa propre boîte. Un utilisateur sans identifiant n'en a aucune : sans
+		// cette garde, `fk_user_owner = 0` — qui veut dire « aucun propriétaire »,
+		// le cas d'une boîte partagée — était compris comme « propriétaire n° 0 »
+		// et rendait ces boîtes visibles à un utilisateur d'id 0. Aucun compte
+		// réel ne porte l'id 0, donc rien n'était exposé en pratique ; mais le
+		// filtre disait le contraire de ce qu'il voulait dire, et un test l'a
+		// montré dès qu'une boîte sans propriétaire est apparue en base.
+		if ((int) $user->id <= 0) {
+			self::$cache[$key] = array();
+
+			return self::$cache[$key];
+		}
+
 		$sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."mmimail_account WHERE fk_user_owner = ".(int) $user->id;
 		$resql = $this->db->query($sql);
 		while ($resql && ($obj = $this->db->fetch_object($resql))) {

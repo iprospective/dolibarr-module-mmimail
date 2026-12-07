@@ -119,3 +119,21 @@ MmimailTestRun::ok(empty($t3['changed']), 'sans prétendre avoir changé quoi qu
 MmimailTestRun::same(993, mmimailSecureImapTransport(0, 0)['port'], 'port absent → 993');
 MmimailTestRun::same(143, mmimailSecureImapTransport(0, 0, true)['port'],
 	'port absent avec --keep-plaintext → 143, le défaut historique');
+
+MmimailTestRun::group('droits — une boîte sans propriétaire n\'appartient à personne');
+
+// Régression trouvée le 2026-12-07 : `fk_user_owner = 0` veut dire « aucun
+// propriétaire » (boîte partagée), pas « propriétaire n° 0 ». Un utilisateur
+// d'id 0 ne doit donc rien voir. Aucun compte réel ne porte l'id 0, mais le
+// filtre affirmait le contraire de ce qu'il voulait dire.
+$aclT = new MmimailAcl($db);
+MmimailAcl::resetCache();
+$anonyme = new User($db);
+$anonyme->id = 0;
+$anonyme->admin = 0;
+$anonyme->rights = new stdClass();
+MmimailTestRun::same(array(), $aclT->allowedAccounts($anonyme),
+	'un utilisateur sans identifiant n\'a aucune boîte, même s\'il en existe une sans propriétaire');
+MmimailTestRun::same(' AND 1 = 0', $aclT->sqlFilter($anonyme, 'l'),
+	'et son filtre ne laisse rien passer');
+MmimailAcl::resetCache();
