@@ -28,6 +28,10 @@
  * Sans `--write`, rien n'est écrit. Le compte est créé **inactif** sauf
  * `--active` : une collecte qui démarre seule est difficile à arrêter.
  *
+ * Après création, la connexion IMAP est ESSAYÉE (sortie 2 si elle échoue), parce
+ * qu'un mot de passe erroné passerait sinon inaperçu jusqu'à la première
+ * collecte. `--test` est le défaut ; il n'y a pas de raison de s'en passer.
+ *
  * Par défaut IMAP 993/ssl et SMTP 465/ssl — les ports chiffrés. Pour les changer,
  * `--imap-port` / `--smtp-port` et `--imap-encryption` / `--smtp-encryption`.
  */
@@ -46,7 +50,7 @@ global $db, $conf, $user;
 $o = array('email' => '', 'label' => '', 'imap_host' => '', 'imap_port' => 993,
 	'imap_encryption' => 'ssl', 'imap_login' => '', 'smtp_host' => '', 'smtp_port' => 465,
 	'smtp_encryption' => 'ssl', 'smtp_login' => '', 'from_name' => '', 'owner' => 0,
-	'active' => 0, 'write' => false, 'stdin' => false);
+	'active' => 0, 'write' => false, 'stdin' => false, 'test' => true);
 
 $n = count($argv);
 for ($i = 1; $i < $n; $i++) {
@@ -182,6 +186,31 @@ $res = $account->create($user);
 if ($res > 0) {
 	print "\n✓ compte ".$res." créé".($o['active'] ? '' : ' (inactif)').
 		". Mots de passe chiffrés (dolEncrypt).\n";
+
+	// On ESSAIE la connexion tout de suite. Sans ça, un mot de passe erroné
+	// passe inaperçu : la fiche existe, tout a l'air normal, et le défaut ne se
+	// voit qu'à la première collecte — ou jamais, si le compte reste inactif.
+	// C'est exactement ce qui est arrivé le 2026-12-07.
+	if ($o['test'] && $account->imap_host !== '') {
+		dol_include_once('/mmimail/class/mmimailconnector.class.php');
+		print "\n== Essai de connexion IMAP ==\n";
+		$relu = new MmimailAccount($db);
+		$relu->fetch((int) $res);
+		$connecteur = new MmimailConnector($db, $relu);
+		if ($connecteur->connect() >= 0) {
+			$dossiers = $connecteur->listFolders();
+			print '  ✓ identifiants acceptés, '
+				.(is_array($dossiers) ? count($dossiers).' dossier(s) visible(s)' : 'dossiers illisibles')."\n";
+			$connecteur->disconnect();
+		} else {
+			print '  ✗ '.$connecteur->error."\n";
+			print "  Le compte est créé mais INUTILISABLE en l'état : corriger le mot de\n";
+			print "  passe depuis la page de configuration avant de l'activer.\n";
+			$db->close();
+			exit(2);
+		}
+	}
+
 	$db->close();
 	exit(0);
 }

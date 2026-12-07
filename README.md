@@ -205,3 +205,44 @@ La sélection passe donc par `EXISTS` (`MmimailAcl::sqlFilterExists`) :
 
 Pas de pagination par curseur : elle aurait ajouté de la complexité pour un
 problème qui ne se manifeste pas.
+
+## Compatibilité des versions de Dolibarr (RM4056)
+
+Le module tourne sur **19.0 et 24.0**. Vérifié le 2026-12-07, par la mesure et non
+par principe :
+
+```
+scripts/mmimail_check_compat.sh upstream/24.0
+```
+
+Le script audite, contre une référence git de l'upstream et **sans rien
+installer** : les 34 fonctions du cœur appelées, les 15 types d'objets du socle
+Échanges (fichier, classe, bibliothèque d'onglets), les deux hooks dont dépend la
+reprise des envois, les signatures sensibles, et les 9 colonnes de
+`llx_actioncomm` que la reprise d'agenda lit. Il sort 1 s'il reste un défaut
+bloquant, donc il s'emploie tel quel dans une procédure de migration.
+
+À relancer à chaque montée de version : `… upstream/25.0`, et ainsi de suite.
+
+### Ce que l'audit a trouvé
+
+**Un vrai défaut, qui n'avait rien à voir avec la 24** : `mmimail_webmail.php`
+appelait `verifCsrfToken()`, une fonction qui n'existe **nulle part** — ni en
+19.0, ni en 24.0, ni dans le fork. Je l'avais supposée. Le premier utilisateur
+authentifié qui aurait cliqué sur une action aurait eu une erreur fatale. La page
+utilise maintenant le mécanisme réel du cœur : `define('CSRFCHECK_WITH_TOKEN', 1)`
+avant son chargement fait vérifier le jeton par `main.inc.php`.
+
+Un test (`test/cases/apicalls.test.php`) relève désormais **tous** les appels de
+fonctions globales du module et vérifie que chacune est déclarée quelque part. Il
+passe par `token_get_all()` et non par une expression régulière : une regex
+attrapait `VALUES(` dans les requêtes SQL et `new MmimailAcl(`, avec 68 faux
+positifs.
+
+**Un faux positif instructif** : `restrictedArea()` a vu son 9e paramètre
+renommé de `$mode` en `$nodie` entre 19.0 et 24.0, avec exactement la même
+sémantique (`1` = rendre 0 au lieu d'arrêter le script), et un nouveau `$mode`
+(`read`/`write`/`delete`) ajouté en 10e position. Nos appels à neuf arguments
+restent donc justes. C'est pour ce genre de cas que le script distingue
+**avertissement** et **défaut** : une signature qui bouge n'est pas forcément une
+rupture, et seul un humain peut trancher.

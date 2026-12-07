@@ -23,6 +23,12 @@
  * en jouant sur l'URL.
  */
 
+// Fait vérifier le jeton par le cœur (main.inc.php) pour TOUTE requête portant
+// un « action », même si MAIN_SECURITY_CSRF_WITH_TOKEN est désactivé sur
+// l'instance. C'est le mécanisme de Dolibarr ; il n'y a pas de fonction à
+// appeler soi-même, et la constante doit être définie AVANT le chargement.
+define('CSRFCHECK_WITH_TOKEN', 1);
+
 require_once dirname(__FILE__).'/main_load.inc.php';
 dol_include_once('/mmimail/lib/mmimail_display.lib.php');
 dol_include_once('/mmimail/class/mmimailacl.class.php');
@@ -131,9 +137,7 @@ function mmimailWebmailQueryString()
 $actionMessage = '';
 $actionErreur = false;
 if (in_array($action, array('setflag', 'move', 'trash'), true)) {
-	if (!verifCsrfToken()) {
-		accessforbidden();
-	}
+	// Le jeton est déjà vérifié par le cœur (CSRFCHECK_WITH_TOKEN ci-dessus).
 	if (empty($user->rights->mmimail->webmail->use) && empty($user->admin)) {
 		accessforbidden();
 	}
@@ -164,9 +168,7 @@ if (in_array($action, array('setflag', 'move', 'trash'), true)) {
 // vue, on ne relance pas une collecte complète depuis une page web.
 $refreshMessage = '';
 if ($action === 'refreshfolder' && $folder !== '') {
-	if (!verifCsrfToken()) {
-		accessforbidden();
-	}
+	// Jeton vérifié par le cœur (CSRFCHECK_WITH_TOKEN).
 	$cible = $accountFilter > 0 ? $accountFilter : (count($allowed) === 1 ? (int) $allowed[0] : 0);
 	if ($cible <= 0) {
 		$refreshMessage = $langs->trans("MMIMailRefreshPickAccount");
