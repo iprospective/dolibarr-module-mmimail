@@ -111,3 +111,14 @@ MMIMailRefreshFolder=Rafraîchir ce dossier
 MMIMailRefreshDone=Rafraîchissement terminé : %s nouveau(x) message(s).
 MMIMailRefreshFailed=Rafraîchissement impossible : %s
 MMIMailRefreshPickAccount=Choisir une boîte avant de rafraîchir un dossier.
+# RM3334 — actions du webmail
+MMIMailActionDone=C'est fait.
+MMIMailMarkRead=Marquer lu
+MMIMailMarkUnread=Marquer non lu
+MMIMailFlag=Suivre
+MMIMailUnflag=Ne plus suivre
+MMIMailMoveTo=Déplacer vers…
+MMIMailMove=Déplacer
+MMIMailTrash=Mettre à la corbeille
+MMIMailTrashHint=Le message est déplacé dans la Corbeille, jamais effacé définitivement : il reste récupérable depuis n'importe quel client de messagerie.
+MMIMailNoActionNoLocation=Aucune action possible : ce message n'a pas d'exemplaire sur le serveur (repris de l'agenda).

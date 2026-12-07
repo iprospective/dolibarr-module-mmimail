@@ -243,7 +243,12 @@ class MmimailAcl
 			return null;
 		}
 
-		$sql = "SELECT rowid, fk_account, folder, uidvalidity, uid, state FROM ".MAIN_DB_PREFIX."mmimail_location";
+		// Les drapeaux font partie de l'emplacement : le webmail en a besoin
+		// pour dire « marquer lu » ou « marquer non lu » (RM3334). Sans eux,
+		// le bouton affichait toujours le même libellé.
+		$sql = "SELECT rowid, fk_account, folder, uidvalidity, uid, state,";
+		$sql .= " flag_seen, flag_flagged, flag_answered, flag_draft";
+		$sql .= " FROM ".MAIN_DB_PREFIX."mmimail_location";
 		$sql .= " WHERE fk_message = ".(int) $fk_message;
 		$sql .= " AND fk_account IN (".implode(',', array_map('intval', $ids)).")";
 		// Un emplacement présent passe avant un emplacement douteux, et un
