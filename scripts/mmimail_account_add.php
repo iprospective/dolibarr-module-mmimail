@@ -25,6 +25,9 @@
  *   # ou, sans laisser de trace dans l'environnement :
  *   printf 'motdepasse\n' | php8.3 scripts/mmimail_account_add.php --email … --password-stdin --write
  *
+ *   # changer le mot de passe d'un compte qui existe déjà :
+ *   php8.3 scripts/mmimail_account_add.php --email … --update-password --password-stdin --write
+ *
  * Sans `--write`, rien n'est écrit. Le compte est créé **inactif** sauf
  * `--active` : une collecte qui démarre seule est difficile à arrêter.
  *
@@ -50,7 +53,8 @@ global $db, $conf, $user;
 $o = array('email' => '', 'label' => '', 'imap_host' => '', 'imap_port' => 993,
 	'imap_encryption' => 'ssl', 'imap_login' => '', 'smtp_host' => '', 'smtp_port' => 465,
 	'smtp_encryption' => 'ssl', 'smtp_login' => '', 'from_name' => '', 'owner' => 0,
-	'active' => 0, 'write' => false, 'stdin' => false, 'test' => true);
+	'active' => 0, 'write' => false, 'stdin' => false, 'test' => true,
+	'update_password' => false);
 
 $n = count($argv);
 for ($i = 1; $i < $n; $i++) {
@@ -72,6 +76,9 @@ for ($i = 1; $i < $n; $i++) {
 		case '--active': $o['active'] = 1; break;
 		case '--write': $o['write'] = true; break;
 		case '--password-stdin': $o['stdin'] = true; break;
+		case '--test': $o['test'] = true; break;
+		case '--no-test': $o['test'] = false; break;
+		case '--update-password': $o['update_password'] = true; break;
 		default:
 			if (strpos($a, '--password') === 0) {
 				// Refus explicite : mieux vaut un message clair qu'un secret qui
@@ -146,12 +153,79 @@ $resql = $db->query("SELECT rowid FROM ".MAIN_DB_PREFIX."mmimail_account"
 if ($resql && ($x = $db->fetch_object($resql))) {
 	$existe = (int) $x->rowid;
 }
-if ($existe > 0) {
+if ($existe > 0 && !$o['update_password']) {
 	print "\n✗ Un compte existe déjà pour cette adresse (n° ".$existe.").\n";
-	print "  Le modifier depuis la page de configuration plutôt que d'en créer un second :\n";
-	print "  deux comptes sur une même boîte, c'est deux collectes et des doublons.\n";
+	print "  Pour en changer seulement le mot de passe : --update-password.\n";
+	print "  Deux comptes sur une même boîte, ce serait deux collectes et des doublons.\n";
 	$db->close();
 	exit(1);
+}
+
+// ─────────────── changer le mot de passe d'un compte existant ───────────────
+if ($o['update_password']) {
+	if ($existe <= 0) {
+		print "\n✗ Aucun compte pour cette adresse : --update-password n'a rien à modifier.\n";
+		$db->close();
+		exit(1);
+	}
+	if ($imapPass === '' && $smtpPass === '') {
+		print "\n✗ Aucun mot de passe fourni.\n";
+		print "  MMIMAIL_IMAP_PASSWORD / MMIMAIL_SMTP_PASSWORD, ou --password-stdin.\n";
+		$db->close();
+		exit(1);
+	}
+	$cible = new MmimailAccount($db);
+	if ($cible->fetch($existe) <= 0) {
+		print "\n✗ compte ".$existe." illisible\n";
+		$db->close();
+		exit(1);
+	}
+	print "\n== Changement de mot de passe sur le compte ".$existe." ==\n";
+	print '  adresse : '.$cible->email."\n";
+	if (!$o['write']) {
+		print "  (--write absent : rien n'a été écrit)\n";
+		$db->close();
+		exit(0);
+	}
+	// Seuls les mots de passe fournis sont remplacés : passer --password-stdin
+	// remplit les deux, une variable d'environnement seule ne touche qu'à l'un.
+	if ($imapPass !== '') {
+		$cible->imap_password = $imapPass;
+	}
+	if ($smtpPass !== '') {
+		$cible->smtp_password = $smtpPass;
+	}
+	if ($cible->update($user) <= 0) {
+		print '  ✗ échec : '.$cible->error."\n";
+		$db->close();
+		exit(1);
+	}
+	print "  ✓ enregistré, chiffré (dolEncrypt)\n";
+
+	// Et on vérifie tout de suite : c'est tout l'intérêt, sinon on refait la
+	// même erreur sans le savoir.
+	if ($cible->imap_host !== '') {
+		dol_include_once('/mmimail/class/mmimailconnector.class.php');
+		print "\n== Essai de connexion IMAP ==\n";
+		$relu = new MmimailAccount($db);
+		$relu->fetch($existe);
+		$connecteur = new MmimailConnector($db, $relu);
+		if ($connecteur->connect() >= 0) {
+			$dossiers = $connecteur->listFolders();
+			print '  ✓ identifiants acceptés, '
+				.(is_array($dossiers) ? count($dossiers).' dossier(s) visible(s)' : 'dossiers illisibles')."\n";
+			$connecteur->disconnect();
+			print "\n  Le compte reste dans l'état « ".$relu->sync_state." » :\n";
+			print "  l'activer depuis la page de configuration pour lancer la collecte.\n";
+		} else {
+			print '  ✗ '.$connecteur->error."\n";
+			print "  Le mot de passe enregistré ne fonctionne pas davantage.\n";
+			$db->close();
+			exit(2);
+		}
+	}
+	$db->close();
+	exit(0);
 }
 
 if (!$o['write']) {
