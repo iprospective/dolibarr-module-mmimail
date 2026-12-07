@@ -73,6 +73,40 @@ function mmimailMultismtpGaps($row)
 }
 
 /**
+ * Le transport IMAP à retenir pour un compte repris.
+ *
+ * multismtp est souvent configuré en **clair sur le port 143**. On ne reconduit
+ * pas ça : reprendre une configuration est l'occasion de la corriger, pas de
+ * figer son défaut. Par défaut on vise donc 993 en `ssl`.
+ *
+ * Le repli n'est accordé qu'explicitement (`$keepPlaintext`), pour le cas d'un
+ * serveur qui n'écouterait vraiment que 143 — la bascule casserait alors la
+ * collecte, et mieux vaut une connexion en clair qui fonctionne qu'un compte
+ * muet. Vérifié le 2026-12-07 : le serveur du parc écoute bien en 993, avec un
+ * certificat valide (TLS 1.3), donc le cas de repli ne devrait pas servir.
+ *
+ * @param  int  $port          Port lu dans la configuration multismtp
+ * @param  int  $tls           Drapeau tls de multismtp
+ * @param  bool $keepPlaintext Conserver une configuration en clair telle quelle
+ * @return array               ['port' => int, 'encryption' => string, 'changed' => bool]
+ */
+function mmimailSecureImapTransport($port, $tls, $keepPlaintext = false)
+{
+	$port = (int) $port;
+	$chiffre = mmimailEncryptionFromFlags($tls, 0);
+
+	// Une configuration déjà chiffrée est reprise telle quelle.
+	if ($chiffre !== '') {
+		return array('port' => $port ? $port : 993, 'encryption' => $chiffre, 'changed' => false);
+	}
+	if ($keepPlaintext) {
+		return array('port' => $port ? $port : 143, 'encryption' => '', 'changed' => false);
+	}
+
+	return array('port' => 993, 'encryption' => 'ssl', 'changed' => true);
+}
+
+/**
  * Le chiffrement du transport, à partir des drapeaux de multismtp.
  *
  * multismtp porte deux drapeaux séparés (`tls` et `starttls`) là où mmimail
