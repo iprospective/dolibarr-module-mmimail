@@ -10,7 +10,8 @@ nettoyé du corps et un pointeur vers le message (compte, dossier, UIDVALIDITY,
 UID). Les pièces jointes ne sont **jamais** copiées : elles sont relues en IMAP à
 la demande.
 
-Chantier et cahier des charges : ticket Redmine **RM3217** (pisceen/dolibarr).
+Développé par iProspective pour un client, puis publié. Le cahier des charges et le
+suivi de chantier restent dans le gestionnaire de projet interne (ticket RM3217).
 
 ## État
 
