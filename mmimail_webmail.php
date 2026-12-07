@@ -55,6 +55,7 @@ $folder = GETPOST('folder', 'alphanohtml');
 $search = GETPOST('search', 'alphanohtml');
 $unread = GETPOSTINT('unread');
 $openId = GETPOSTINT('id');
+$action = GETPOST('action', 'aZ09');
 $page = GETPOSTINT('page') > 0 ? GETPOSTINT('page') : 0;
 $limit = GETPOSTINT('limit') > 0 ? GETPOSTINT('limit') : 40;
 
@@ -120,13 +121,47 @@ function mmimailWebmailQueryString()
 	return implode('&', $query);
 }
 
+// ─────────────── actions sur un message : drapeaux, déplacer ────────────────
+//
+// Elles écrivent dans la boîte de quelqu'un : jeton obligatoire, et le droit
+// `webmail.use` en plus de la lecture — lire le courrier d'un collègue ne donne
+// pas le droit de le classer. Le contrôle d'accès à l'emplacement est refait
+// dans MmimailActions, parce qu'une vérification faite ici seulement se
+// contourne en appelant l'URL autrement.
+$actionMessage = '';
+$actionErreur = false;
+if (in_array($action, array('setflag', 'move', 'trash'), true)) {
+	if (!verifCsrfToken()) {
+		accessforbidden();
+	}
+	if (empty($user->rights->mmimail->webmail->use) && empty($user->admin)) {
+		accessforbidden();
+	}
+	dol_include_once('/mmimail/class/mmimailactions.class.php');
+	$actions = new MmimailActions($db);
+	$locId = GETPOSTINT('location');
+	$res = -1;
+	if ($action === 'setflag') {
+		$res = $actions->setFlag($user, $locId, GETPOST('flag', 'aZ09'), GETPOSTINT('value') ? true : false);
+	} elseif ($action === 'move') {
+		$res = $actions->move($user, $locId, GETPOST('dest', 'alphanohtml'));
+	} else {
+		$res = $actions->trash($user, $locId);
+	}
+	if ($res > 0) {
+		$actionMessage = $langs->trans('MMIMailActionDone');
+	} else {
+		$actionMessage = $actions->error;
+		$actionErreur = true;
+	}
+}
+
 // ──────────────── rafraîchir un dossier : une passe ciblée ──────────────────
 //
 // Un message arrivé depuis la dernière passe n'est pas dans l'index : sans ce
 // geste, l'utilisateur ne peut que patienter jusqu'au prochain passage du cron.
 // La passe est bornée au dossier affiché et à un petit lot — on rafraîchit une
 // vue, on ne relance pas une collecte complète depuis une page web.
-$action = GETPOST('action', 'aZ09');
 $refreshMessage = '';
 if ($action === 'refreshfolder' && $folder !== '') {
 	if (!verifCsrfToken()) {
@@ -232,6 +267,10 @@ print '</form>';
 if ($refreshMessage !== '') {
 	print '<div class="info">'.$refreshMessage.'</div>';
 }
+if ($actionMessage !== '') {
+	print '<div class="'.($actionErreur ? 'error' : 'info').'">'
+		.dol_escape_htmltag($actionMessage).'</div>';
+}
 
 $filters = array('fk_account' => $accountFilter, 'folder' => $folder,
 	'search' => $search, 'unread' => $unread);
@@ -307,6 +346,59 @@ if ($openId > 0) {
 		print ' <a class="button small" href="'.mmimailWebmailUrl(array('id' => 0)).'">'.$langs->trans("Close").'</a>';
 		print ' <a class="button small" href="'.dol_buildpath('/mmimail/mmimail_view.php', 1).'?id='.(int) $openId.'">';
 		print $langs->trans("MMIMailOpenFullView").'</a>';
+
+		// Les actions, sur l'EMPLACEMENT lisible par cet utilisateur — pas sur
+		// le message : le même courrier peut être dans deux boîtes, et agir sur
+		// « le message » ne voudrait rien dire.
+		$loc = $acl->readableLocation($user, (int) $openId);
+		$peutAgir = (!empty($user->rights->mmimail->webmail->use) || !empty($user->admin));
+		if ($loc !== null && $peutAgir) {
+			$locId = (int) (is_object($loc) ? $loc->rowid : $loc['rowid']);
+			$estLu = (int) (is_object($loc) ? $loc->flag_seen : $loc['flag_seen']);
+			$estSuivi = (int) (is_object($loc) ? $loc->flag_flagged : $loc['flag_flagged']);
+
+			print ' <a class="button small" href="'.mmimailWebmailUrl(array('action' => 'setflag',
+				'location' => $locId, 'flag' => 'seen', 'value' => $estLu ? 0 : 1,
+				'token' => newToken())).'">';
+			print $langs->trans($estLu ? 'MMIMailMarkUnread' : 'MMIMailMarkRead').'</a>';
+
+			print ' <a class="button small" href="'.mmimailWebmailUrl(array('action' => 'setflag',
+				'location' => $locId, 'flag' => 'flagged', 'value' => $estSuivi ? 0 : 1,
+				'token' => newToken())).'">';
+			print $langs->trans($estSuivi ? 'MMIMailUnflag' : 'MMIMailFlag').'</a>';
+
+			// Déplacer : la liste des dossiers de CETTE boîte, pas de toutes.
+			$compteDuMessage = (int) (is_object($loc) ? $loc->fk_account : $loc['fk_account']);
+			$dossiers = $foldersTool->tree($user, $compteDuMessage);
+			if (!empty($dossiers)) {
+				print '<form method="POST" action="'.$selfUrl.'" style="display:inline">';
+				print '<input type="hidden" name="token" value="'.newToken().'">';
+				print '<input type="hidden" name="action" value="move">';
+				print '<input type="hidden" name="location" value="'.$locId.'">';
+				print '<input type="hidden" name="id" value="'.(int) $openId.'">';
+				print '<input type="hidden" name="fk_account" value="'.(int) $accountFilter.'">';
+				print '<input type="hidden" name="folder" value="'.dol_escape_htmltag($folder).'">';
+				print ' <select name="dest" class="minwidth150">';
+				print '<option value="">'.$langs->trans('MMIMailMoveTo').'</option>';
+				foreach ($dossiers as $d) {
+					if (empty($d['own'])) {
+						continue;
+					}
+					print '<option value="'.dol_escape_htmltag($d['path']).'">'
+						.dol_escape_htmltag($d['path']).'</option>';
+				}
+				print '</select> <input type="submit" class="button small" value="'
+					.$langs->trans('MMIMailMove').'">';
+				print '</form>';
+			}
+
+			print ' <a class="button button-cancel small" href="'.mmimailWebmailUrl(array('action' => 'trash',
+				'location' => $locId, 'token' => newToken())).'"';
+			print ' title="'.dol_escape_htmltag($langs->trans('MMIMailTrashHint')).'">';
+			print $langs->trans('MMIMailTrash').'</a>';
+		} elseif ($loc === null) {
+			print ' <span class="opacitymedium small">'.$langs->trans('MMIMailNoActionNoLocation').'</span>';
+		}
 
 		$sides = mmimailSidesOf($db, (int) $openId, $message->direction);
 		print '<div class="underbanner clearboth"></div>';
