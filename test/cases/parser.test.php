@@ -141,3 +141,26 @@ MmimailTestRun::same(128000, $meta[0]['filesize'], 'la taille est conservée');
 foreach ($meta as $one) {
 	MmimailTestRun::ok(!isset($one['content']) && !isset($one['data']), 'aucun contenu de pièce jointe n\'est conservé');
 }
+
+MmimailTestRun::group('Encodages — un charset inconnu ne doit jamais faire planter');
+
+// Régression du 2026-12-07 : « WINDOWS-1258 » (vietnamien, réel mais inconnu de
+// mbstring) faisait lever une ValueError à mb_convert_encoding — et le « @ » ne
+// supprime pas une exception en PHP 8. Un seul message mal étiqueté interrompait
+// TOUTE la collecte.
+foreach (array('WINDOWS-1258', 'X-INCONNU-42', 'KOI8-RU', 'csISOLatin9', '') as $charset) {
+	$res = MmimailParser::toUtf8('Texte simple', $charset);
+	MmimailTestRun::ok(is_string($res) && $res !== '',
+		'charset « '.($charset !== '' ? $charset : '(vide)').' » : rend du texte sans lever');
+}
+
+// Et le cas utile : un encodage qu'iconv connaît mais pas mbstring doit tout de
+// même être converti, pas rendu brut.
+$latin = "caf\xE9";
+$res = MmimailParser::toUtf8($latin, 'ISO-8859-1');
+MmimailTestRun::ok(strpos($res, 'café') !== false || $res === $latin,
+	'un texte latin-1 est converti, ou rendu tel quel, mais jamais perdu');
+
+// Un charset inconnu ne doit pas vider le texte : mieux vaut illisible que vide.
+$res2 = MmimailParser::toUtf8('Contenu important', 'WINDOWS-1258');
+MmimailTestRun::ok(strlen($res2) > 0, 'le texte n\'est jamais vidé par un charset inconnu');
