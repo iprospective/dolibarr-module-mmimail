@@ -80,6 +80,33 @@ class MmimailSync
 	}
 
 	/**
+	 * Ce dossier est-il une VUE plutôt qu'un rangement ?
+	 *
+	 * Fonction pure, pour qu'elle se teste sans serveur. Les marqueurs
+	 * SPECIAL-USE de la RFC 6154 `\All` et `\Flagged` désignent des dossiers qui
+	 * REPRÉSENTENT d'autres messages au lieu de les contenir en propre :
+	 * « tous les messages », « les messages suivis ». Dovecot les expose sous
+	 * `virtual/`, Gmail sous « Tous les messages ».
+	 *
+	 * Les collecter double chaque message, et agir sur l'exemplaire de la vue
+	 * n'aurait pas de sens — ces dossiers sont généralement en lecture seule.
+	 *
+	 * @param  array $flags Drapeaux du dossier tels que LIST les renvoie
+	 * @return bool         Vrai si c'est une vue
+	 */
+	public static function isVirtualFolder($flags)
+	{
+		foreach ((array) $flags as $f) {
+			$f = strtolower(trim((string) $f));
+			if ($f === '\\all' || $f === '\\flagged') {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Collecte un compte.
 	 *
 	 * @param  MmimailAccount $account        Compte
@@ -114,6 +141,19 @@ class MmimailSync
 		foreach ($folders as $path => $info) {
 			$flags = isset($info['flags']) ? (array) $info['flags'] : array();
 			if (in_array('\\Noselect', $flags, true) || in_array('\\NoSelect', $flags, true)) {
+				continue;
+			}
+			// Les dossiers VIRTUELS ne sont pas des rangements mais des VUES :
+			// \All contient tous les messages de la boîte, \Flagged tous ceux
+			// qui sont suivis. Les collecter crée un second emplacement pour
+			// chaque message — constaté le 2026-12-07 sur la boîte de test, où
+			// Dovecot expose « virtual.All » : 5 messages devenaient 10
+			// emplacements, et le même courrier s'affichait deux fois.
+			//
+			// Ils sont sélectionnables, donc le filtre \Noselect ne les attrape
+			// pas. C'est leur marqueur SPECIAL-USE (RFC 6154) qui les désigne.
+			if (self::isVirtualFolder($flags)) {
+				dol_syslog('MmimailSync: dossier virtuel ignoré '.$path, LOG_DEBUG);
 				continue;
 			}
 			if ($account->isFolderExcluded($path, $delimiter)) {
@@ -237,7 +277,16 @@ class MmimailSync
 			$uids = array_slice($uids, 0, $limit);
 		}
 		if (empty($uids)) {
+			// Aucun message NOUVEAU — mais les drapeaux des anciens ont peut-être
+			// changé ailleurs, et c'est le cas le plus fréquent : une boîte lue
+			// depuis un téléphone n'a pas de nouveau message, seulement des
+			// messages qui passent à « lu ». Sans cet appel ici, la passe de
+			// rafraîchissement n'était jamais atteinte — le return arrivait
+			// avant — et le critère « un message lu ailleurs apparaît lu »
+			// restait faux malgré la passe écrite en fin de méthode.
+			$this->refreshFlags($protocol, $account, $folder, $uidvalidity);
 			$this->saveFolderState($account->id, $folder, $uidvalidity, $lastUid, $exists, '');
+
 			return 0;
 		}
 
@@ -292,7 +341,106 @@ class MmimailSync
 			}
 		}
 
+		// Les drapeaux des messages DÉJÀ connus : la collecte ci-dessus ne lit
+		// que les UID nouveaux, donc un message lu depuis un téléphone restait
+		// « non lu » dans l'index indéfiniment. Constaté le 2026-12-07 en
+		// posant \Seen hors Dolibarr : l'index ne bougeait pas.
+		$this->refreshFlags($protocol, $account, $folder, $uidvalidity);
+
 		return $stored;
+	}
+
+	/**
+	 * Relit les drapeaux des messages déjà connus d'un dossier.
+	 *
+	 * Un `FETCH … FLAGS` ne rapporte que quelques octets par message : c'est
+	 * assez léger pour être fait à chaque passe, et c'est ce que font les
+	 * clients de messagerie. L'alternative — CONDSTORE et MODSEQ — demande que
+	 * le serveur l'annonce, ce qui n'est pas le cas partout.
+	 *
+	 * Seuls les emplacements dont les drapeaux ont CHANGÉ sont écrits : sur un
+	 * dossier de plusieurs milliers de messages, presque rien ne bouge d'une
+	 * passe à l'autre, et une écriture par message serait du gaspillage.
+	 *
+	 * @param  MmimailProtocol $protocol    Protocole, dossier déjà sélectionné
+	 * @param  MmimailAccount  $account     Compte
+	 * @param  string          $folder      Dossier
+	 * @param  int             $uidvalidity UIDVALIDITY du dossier
+	 * @return int                          Nombre d'emplacements mis à jour
+	 */
+	public function refreshFlags(MmimailProtocol $protocol, MmimailAccount $account, $folder, $uidvalidity)
+	{
+		$P = MAIN_DB_PREFIX;
+
+		// Ce que l'index croit savoir.
+		$connus = array();
+		$sql = "SELECT rowid, uid, flag_seen, flag_flagged, flag_answered, flag_draft";
+		$sql .= " FROM ".$P."mmimail_location";
+		$sql .= " WHERE fk_account = ".((int) $account->id);
+		$sql .= " AND folder = '".$this->db->escape($folder)."'";
+		$sql .= " AND state = 'present'";
+		if ((int) $uidvalidity > 0) {
+			$sql .= " AND uidvalidity = ".((int) $uidvalidity);
+		}
+		$resql = $this->db->query($sql);
+		while ($resql && ($o = $this->db->fetch_object($resql))) {
+			$connus[(int) $o->uid] = $o;
+		}
+		if (empty($connus)) {
+			return 0;
+		}
+
+		$uids = array_keys($connus);
+		$majs = 0;
+		foreach (array_chunk($uids, 500) as $chunk) {
+			try {
+				$items = $protocol->fetchItems(array('UID', 'FLAGS'), $chunk, null, true);
+			} catch (Exception $e) {
+				// Un dossier qui refuse le FETCH ne doit pas faire échouer la
+				// collecte : les nouveaux messages sont déjà enregistrés.
+				dol_syslog('MmimailSync::refreshFlags '.$folder.' : '.$e->getMessage(), LOG_WARNING);
+
+				return $majs;
+			}
+			if (!is_array($items)) {
+				continue;
+			}
+			foreach ($items as $ligne) {
+				$champs = is_array($ligne) ? $ligne : array();
+				$uid = (int) self::fieldValue($champs, array('UID'));
+				if ($uid <= 0 || !isset($connus[$uid])) {
+					continue;
+				}
+				$flags = (array) self::fieldValue($champs, array('FLAGS'));
+				$voulu = array(
+					'flag_seen'     => in_array('\\Seen', $flags, true) ? 1 : 0,
+					'flag_flagged'  => in_array('\\Flagged', $flags, true) ? 1 : 0,
+					'flag_answered' => in_array('\\Answered', $flags, true) ? 1 : 0,
+					'flag_draft'    => in_array('\\Draft', $flags, true) ? 1 : 0,
+				);
+				$avant = $connus[$uid];
+				$set = array();
+				foreach ($voulu as $col => $val) {
+					if ((int) $avant->$col !== $val) {
+						$set[] = $col.' = '.$val;
+					}
+				}
+				if (empty($set)) {
+					continue;
+				}
+				$up = "UPDATE ".$P."mmimail_location SET ".implode(', ', $set);
+				$up .= ", date_checked = '".$this->db->idate(dol_now())."'";
+				$up .= " WHERE rowid = ".((int) $avant->rowid);
+				if ($this->db->query($up)) {
+					$majs++;
+				}
+			}
+		}
+		if ($majs > 0) {
+			dol_syslog('MmimailSync::refreshFlags '.$folder.' : '.$majs.' drapeau(x) mis à jour', LOG_DEBUG);
+		}
+
+		return $majs;
 	}
 
 	/**
