@@ -18,6 +18,13 @@
  * Le premier utilisateur qui aurait cliqué sur « marquer lu » aurait eu une
  * erreur fatale. D'où ce test, qui relève les appels de fonctions globales dans
  * tout le module et vérifie que chacune est déclarée quelque part.
+ *
+ * **Ce qu'il ne voit pas** : les appels dynamiques, `$f(...)` ou
+ * `call_user_func($nom)`, invérifiables statiquement. Éprouvé le 2026-12-07 :
+ * j'ai écrit `$opts_update_password_demande($o)` — une variable jamais définie,
+ * donc non appelable — et ce test est resté vert. Il couvre les appels nommés,
+ * qui sont la quasi-totalité du module ; pour le reste, il n'y a que la
+ * relecture et l'exécution.
  */
 
 $root = dirname(dirname(dirname(__FILE__)));
