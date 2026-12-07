@@ -248,3 +248,49 @@ $db->query("DELETE FROM ".MAIN_DB_PREFIX."mmimail_address WHERE email IN ('clien
 $account2->fetch($accountId);
 $account2->delete($user);
 MmimailAddress::resetCache();
+
+MmimailTestRun::group('Collecte — les dossiers virtuels sont des vues, pas des rangements');
+
+// Constaté le 2026-12-07 sur la boîte de test : Dovecot expose « virtual.All »,
+// sélectionnable, qui contient TOUS les messages. Le collecter créait un second
+// emplacement par message — 5 messages, 10 emplacements, et le même courrier
+// affiché deux fois.
+MmimailTestRun::ok(MmimailSync::isVirtualFolder(array('\\HasNoChildren', '\\All')),
+	'\\All désigne une vue « tous les messages » : ignorée');
+MmimailTestRun::ok(MmimailSync::isVirtualFolder(array('\\HasNoChildren', '\\Flagged')),
+	'\\Flagged désigne la vue des messages suivis : ignorée');
+MmimailTestRun::ok(MmimailSync::isVirtualFolder(array('\\all')),
+	'la casse des drapeaux ne contourne pas le filtre');
+
+// Et surtout : les vrais dossiers ne doivent PAS être pris pour des vues.
+MmimailTestRun::ok(!MmimailSync::isVirtualFolder(array('\\HasNoChildren')),
+	'un dossier ordinaire est collecté');
+MmimailTestRun::ok(!MmimailSync::isVirtualFolder(array('\\Sent', '\\HasNoChildren')),
+	'Envoyés est un vrai dossier, pas une vue');
+MmimailTestRun::ok(!MmimailSync::isVirtualFolder(array('\\Trash')),
+	'la Corbeille aussi — sinon on perdrait de vue ce qui y est');
+MmimailTestRun::ok(!MmimailSync::isVirtualFolder(array('\\Junk')), 'les Indésirables aussi');
+MmimailTestRun::ok(!MmimailSync::isVirtualFolder(array()), 'un dossier sans drapeau est collecté');
+MmimailTestRun::ok(!MmimailSync::isVirtualFolder(array('\\Archive', '\\HasChildren')),
+	'Archive est un rangement, pas une vue');
+
+MmimailTestRun::group('Collecte — les drapeaux changés ailleurs sont repris');
+
+// La collecte incrémentale ne lit que les UID nouveaux. Un message lu depuis un
+// téléphone ne produit AUCUN nouveau message : sans passe de rafraîchissement,
+// il restait « non lu » dans l'index indéfiniment. Prouvé en réel le
+// 2026-12-07 contre la boîte de test, dans les deux sens (pose et retrait).
+$src = file_get_contents(dirname(dirname(dirname(__FILE__))).'/class/mmimailsync.class.php');
+MmimailTestRun::ok(strpos($src, 'public function refreshFlags(') !== false,
+	'la passe de rafraîchissement des drapeaux existe');
+
+// Le piège qui l'avait rendue inopérante : syncFolder() rend la main AVANT la
+// fin quand aucun message n'est nouveau — soit le cas le plus fréquent.
+$posEmpty = strpos($src, 'if (empty($uids)) {');
+$posFin = strrpos($src, '$this->refreshFlags(');
+MmimailTestRun::ok($posEmpty !== false, 'syncFolder a bien un retour anticipé sans nouveau message');
+$avant = substr($src, $posEmpty, 900);
+MmimailTestRun::ok(strpos($avant, 'refreshFlags(') !== false,
+	'et ce chemin-là rafraîchit AUSSI les drapeaux, sinon la passe ne sert à rien');
+MmimailTestRun::ok(substr_count($src, '$this->refreshFlags(') >= 2,
+	'les deux sorties de syncFolder passent par le rafraîchissement');

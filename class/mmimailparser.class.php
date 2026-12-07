@@ -337,12 +337,31 @@ class MmimailParser
 			$charset = $aliases[$charset];
 		}
 
+		// En PHP 8, mb_convert_encoding() LÈVE une ValueError sur un encodage
+		// qu'elle ne connaît pas, et l'opérateur « @ » ne supprime pas une
+		// exception — il ne masque que les avertissements. Un seul message
+		// annonçant un charset exotique interrompait donc TOUTE la collecte par
+		// une erreur fatale. Constaté le 2026-12-07 sur la boîte de test, avec
+		// « WINDOWS-1258 » : un encodage vietnamien réel, que mbstring ne
+		// connaît pas mais qu'iconv sait traiter.
+		//
+		// La collecte ne doit jamais s'arrêter sur un message mal étiqueté : au
+		// pire on rend le texte tel quel, et il reste lisible.
 		$converted = false;
 		if (function_exists('mb_convert_encoding')) {
-			$converted = @mb_convert_encoding($text, 'UTF-8', $charset);
+			try {
+				$converted = mb_convert_encoding($text, 'UTF-8', $charset);
+			} catch (Throwable $e) {
+				// Encodage inconnu de mbstring : iconv prend la suite.
+				$converted = false;
+			}
 		}
-		if ($converted === false && function_exists('iconv')) {
-			$converted = @iconv($charset, 'UTF-8//TRANSLIT//IGNORE', $text);
+		if (($converted === false || $converted === null) && function_exists('iconv')) {
+			try {
+				$converted = @iconv($charset, 'UTF-8//TRANSLIT//IGNORE', $text);
+			} catch (Throwable $e) {
+				$converted = false;
+			}
 		}
 		if ($converted === false || $converted === null || $converted === '') {
 			return $text;
