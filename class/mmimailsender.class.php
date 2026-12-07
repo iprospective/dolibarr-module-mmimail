@@ -83,6 +83,27 @@ class MmimailSender
 	}
 
 	/**
+	 * multismtp dépose-t-il déjà les envois dans les Envoyés ?
+	 *
+	 * multismtp n'est pas une dépendance de ce module, mais il est souvent
+	 * présent et se branche sur le MÊME hook `sendMailAfter`, en lisant la même
+	 * table `llx_user2smtp`. Quand son dépôt IMAP est actif et que nous
+	 * reprenons les envois, chaque message arrive DEUX FOIS dans Envoyés — et le
+	 * second exemplaire porte un autre UID, donc la collecte le prend pour un
+	 * message distinct.
+	 *
+	 * Le défaut serait silencieux : l'envoi part, rien n'échoue, et l'utilisateur
+	 * découvre les doublons dans son client. D'où cette détection explicite,
+	 * qui vaut mieux qu'une consigne dans une documentation.
+	 *
+	 * @return bool Vrai si multismtp est actif ET configuré pour déposer
+	 */
+	public static function multismtpDepositActive()
+	{
+		return (isModEnabled('multismtp') && getDolGlobalInt('MULTISMTP_IMAP_ENABLED', 0)) ? true : false;
+	}
+
+	/**
 	 * Applique les paramètres SMTP du compte, le temps de cet envoi.
 	 *
 	 * On écrit dans la configuration EN MÉMOIRE, jamais en base : deux
