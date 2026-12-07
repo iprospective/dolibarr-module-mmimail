@@ -6,142 +6,230 @@
 /**
  * \file    htdocs/custom/mmimail/scripts/mmimail_import_multismtp.php
  * \ingroup mmimail
- * \brief   Reprend la configuration du module multismtp (RM3346).
+ * \brief   Reprend la configuration de multismtp dans mmimail (RM3346).
  *
- * `llx_user2smtp` conserve les identifiants IMAP et SMTP de chaque utilisateur
- * EN CLAIR. On les reprend dans les comptes mmimail, où ils sont chiffrés, puis
- * le module multismtp peut être désactivé.
+ * multismtp répartit sa configuration en DEUX endroits, ce que la lecture de la
+ * seule table `llx_user2smtp` ne laisse pas deviner :
  *
- * Usage :
- *   php8.3 scripts/mmimail_import_multismtp.php            # simulation
- *   php8.3 scripts/mmimail_import_multismtp.php --write
+ *   - le **serveur** IMAP est GLOBAL, dans les constantes
+ *     `MULTISMTP_IMAP_CONF_SERVER`, `_PORT`, `_TLS`, `_NOVALIDATECERT` ;
+ *   - l'**identifiant** et le **mot de passe** sont par utilisateur, dans
+ *     `llx_user2smtp` (`imap_id`, `imap_pw`, `imap_folder`), **EN CLAIR**.
+ *
+ * Mesuré sur l'environnement de développement le 2026-12-07 : les 15 lignes de
+ * `llx_user2smtp` ont leur `imap_pw` rempli, et AUCUNE n'a de `imap_server` ni de
+ * `smtp_server`. Un script qui n'aurait lu que la table aurait donc conclu, à
+ * tort, que rien n'est configuré.
+ *
+ * mmimail, lui, stocke tout par compte dans `llx_mmimail_account`, mots de passe
+ * chiffrés par `dolEncrypt()`.
+ *
+ * Ce script lit la première table et alimente la seconde. Il ne supprime rien :
+ * `llx_user2smtp` reste en place, intacte, le temps de vérifier. La désactivation
+ * de multismtp est un geste à part — `--disable-multismtp` — parce qu'elle change
+ * le comportement des envois et mérite sa propre décision.
+ *
+ *   php8.3 scripts/mmimail_import_multismtp.php --survey     # dit ce qu'il ferait
+ *   php8.3 scripts/mmimail_import_multismtp.php --import --write
+ *   php8.3 scripts/mmimail_import_multismtp.php --disable-multismtp --write
+ *
+ * Sans `--write`, rien n'est écrit : le script décrit son intention et s'arrête.
+ *
+ * ⚠ Les mots de passe traversent ce script en clair, par construction — c'est
+ * tout son objet. Il ne les AFFICHE jamais, et les colonnes lues sont nommées
+ * explicitement pour qu'un `SELECT *` ne les fasse pas apparaître dans un
+ * journal par accident.
  */
 
-if (PHP_SAPI !== 'cli') {
-	die("Ce script ne s'exécute qu'en ligne de commande.\n");
+$sapi = php_sapi_name();
+if (substr($sapi, 0, 3) !== 'cli') {
+	print "Ce script s'exécute en ligne de commande.\n";
+	exit(1);
 }
 
-define('NOREQUIRESOC', '1');
-define('NOREQUIRETRAN', '1');
-define('NOLOGIN', '1');
-define('NOREQUIREMENU', '1');
-define('NOREQUIREHTML', '1');
-define('NOREQUIREAJAX', '1');
-define('NOSESSION', '1');
+$path = dirname(__FILE__).'/';
+require_once $path.'../../../master.inc.php';
+dol_include_once('/mmimail/class/mmimailaccount.class.php');
+dol_include_once('/mmimail/class/mmimailsender.class.php');
+dol_include_once('/mmimail/lib/mmimail_multismtp.lib.php');
 
-$script_dir = dirname(__FILE__);
-require_once $script_dir.'/../../../master.inc.php';
-require_once $script_dir.'/../class/mmimailaccount.class.php';
-require_once DOL_DOCUMENT_ROOT.'/user/class/user.class.php';
+global $db, $conf, $langs, $user;
 
-global $db, $conf;
-
-$opts = getopt('', array('write'));
-$write = isset($opts['write']);
-$admin = new User($db);
-$admin->fetch(1);
-
-/**
- * Convertit un dossier au format multismtp en simple chemin.
- * Exemple : « {mail.example.com:143/novalidate-cert}Sent » devient « Sent ».
- *
- * @param  string $raw Valeur enregistrée par multismtp
- * @return string      Chemin du dossier
- */
-function mmimailCleanFolder($raw)
-{
-	$raw = (string) $raw;
-	$pos = strpos($raw, '}');
-
-	return ($pos === false) ? $raw : substr($raw, $pos + 1);
+$opts = array('survey' => false, 'import' => false, 'disable' => false, 'write' => false);
+foreach ($argv as $a) {
+	if ($a === '--survey') {
+		$opts['survey'] = true;
+	} elseif ($a === '--import') {
+		$opts['import'] = true;
+	} elseif ($a === '--disable-multismtp') {
+		$opts['disable'] = true;
+	} elseif ($a === '--write') {
+		$opts['write'] = true;
+	}
+}
+if (!$opts['survey'] && !$opts['import'] && !$opts['disable']) {
+	print "Usage : --survey | --import [--write] | --disable-multismtp [--write]\n";
+	exit(1);
 }
 
-$sql = "SELECT u2s.fk_user, u2s.smtp_server, u2s.smtp_port, u2s.smtp_tls, u2s.smtp_starttls,";
-$sql .= " u2s.smtp_id, u2s.smtp_pw, u2s.imap_server, u2s.imap_port, u2s.imap_tls,";
-$sql .= " u2s.imap_id, u2s.imap_pw, u2s.imap_folder,";
-$sql .= " u.login, u.email as user_email, u.lastname, u.firstname";
-$sql .= " FROM ".MAIN_DB_PREFIX."user2smtp as u2s";
-$sql .= " INNER JOIN ".MAIN_DB_PREFIX."user as u ON u.rowid = u2s.fk_user";
-$sql .= " ORDER BY u2s.fk_user";
+$P = MAIN_DB_PREFIX;
 
-$resql = $db->query($sql);
-if (!$resql) {
-	die("Lecture de llx_user2smtp impossible : ".$db->lasterror()."\n");
+// ───────────────────────────── état des lieux ───────────────────────────────
+
+$rows = mmimailMultismtpRows($db);
+print "== Configuration multismtp ==\n";
+print '  '.count($rows)." utilisateur(s) configuré(s) dans llx_user2smtp\n";
+
+$existants = array();
+$resql = $db->query("SELECT rowid, email, fk_user_owner FROM ".$P."mmimail_account");
+while ($resql && ($o = $db->fetch_object($resql))) {
+	$existants[strtolower((string) $o->email)] = (int) $o->rowid;
 }
+print '  '.count($existants)." compte(s) déjà dans mmimail\n";
 
-$imported = 0;
-$skipped = 0;
-$existing = 0;
-
-while ($obj = $db->fetch_object($resql)) {
-	$email = $obj->imap_id ?: $obj->user_email;
-	$label = trim($obj->firstname.' '.$obj->lastname);
-	if ($label === '') {
-		$label = $obj->login;
-	}
-
-	if (empty($email) || strpos($email, '@') === false) {
-		echo "— ".$obj->login." : aucune adresse exploitable, ignoré\n";
-		$skipped++;
-		continue;
-	}
-
-	$already = $db->query("SELECT rowid FROM ".MAIN_DB_PREFIX."mmimail_account WHERE imap_login = '".$db->escape($email)."'");
-	if ($already && $db->fetch_object($already)) {
-		echo "= ".$email." : compte déjà présent\n";
-		$existing++;
-		continue;
-	}
-
-	$imapHost = $obj->imap_server ?: getDolGlobalString('MULTISMTP_IMAP_CONF_SERVER');
-	$imapPort = (int) ($obj->imap_port ?: getDolGlobalInt('MULTISMTP_IMAP_CONF_PORT', 143));
-	// Le port 143 est en clair : on privilégie 993 et le chiffrement, plutôt
-	// que de reprendre une configuration qui expose les identifiants.
-	$encryption = 'ssl';
-	if ($imapPort === 143) {
-		$imapPort = 993;
-	}
-
-	echo ($write ? '+' : '?')." ".$email." (".$label.") → ".$imapHost.":".$imapPort;
-	echo ", dossier envoyés « ".mmimailCleanFolder($obj->imap_folder)." »";
-	echo (empty($obj->smtp_server) ? ", pas de SMTP renseigné" : ", SMTP ".$obj->smtp_server)."\n";
-
-	if (!$write) {
-		$imported++;
-		continue;
-	}
-
-	$account = new MmimailAccount($db);
-	$account->label = $label.' ('.$email.')';
-	$account->email = $email;
-	$account->imap_host = $imapHost;
-	$account->imap_port = $imapPort;
-	$account->imap_encryption = $encryption;
-	$account->imap_login = $email;
-	$account->imap_password = (string) $obj->imap_pw;
-	$account->smtp_host = $obj->smtp_server ?: $imapHost;
-	$account->smtp_port = (int) ($obj->smtp_port ?: 465);
-	$account->smtp_encryption = 'ssl';
-	$account->smtp_login = $obj->smtp_id ?: $email;
-	$account->smtp_password = (string) ($obj->smtp_pw ?: $obj->imap_pw);
-	$account->from_name = $label;
-	$account->fk_user_owner = (int) $obj->fk_user;
-	$account->folder_sent = mmimailCleanFolder($obj->imap_folder);
-	// Volontairement désactivé : chaque compte est testé, puis activé à la main.
-	$account->sync_state = MmimailAccount::STATE_DISABLED;
-
-	if ($account->create($admin) > 0) {
-		$imported++;
+$aCreer = array();
+$deja = array();
+$incomplets = array();
+foreach ($rows as $row) {
+	$gaps = mmimailMultismtpGaps($row);
+	$cle = strtolower((string) $row->email);
+	if (!empty($gaps)) {
+		$incomplets[] = array('row' => $row, 'gaps' => $gaps);
+	} elseif (isset($existants[$cle])) {
+		$deja[] = $row;
 	} else {
-		echo "  ! échec : ".$account->error."\n";
-		$skipped++;
+		$aCreer[] = $row;
 	}
 }
 
-echo "\n".($write ? "importés" : "à importer")." : ".$imported.", déjà présents : ".$existing.", ignorés : ".$skipped."\n";
-if (!$write) {
-	echo "Simulation — relancer avec --write pour créer les comptes.\n";
-} else {
-	echo "Les comptes sont créés DÉSACTIVÉS : tester la connexion, puis activer la synchronisation.\n";
-	echo "Penser ensuite à désactiver le module multismtp pour éviter un double dépôt IMAP.\n";
+print "\n== Ce qui serait fait ==\n";
+print '  à créer    : '.count($aCreer)."\n";
+foreach ($aCreer as $row) {
+	// Le serveur effectif, pas la colonne : elle est vide quand la
+	// configuration est globale, ce qui est le cas courant.
+	$srv = (string) ($row->imap_server !== '' && $row->imap_server !== null
+		? $row->imap_server : getDolGlobalString('MULTISMTP_IMAP_CONF_SERVER'));
+	print '    + '.$row->login.' <'.$row->email.'> imap='.($srv !== '' ? $srv : '(aucun)')
+		.' login='.((string) $row->imap_id !== '' ? $row->imap_id : '(= email)')."\n";
 }
+print '  déjà connu : '.count($deja)."\n";
+foreach ($deja as $row) {
+	print '    = '.$row->login.' <'.$row->email.">\n";
+}
+print '  incomplet  : '.count($incomplets)."\n";
+foreach ($incomplets as $bad) {
+	print '    ! '.$bad['row']->login.' <'.(string) $bad['row']->email.'> — '
+		.implode(' ; ', $bad['gaps'])."\n";
+}
+
+// Le conflit, qui est la raison d'être de ce script.
+print "\n== Serveur IMAP (configuration GLOBALE de multismtp) ==\n";
+print '  serveur : '.(getDolGlobalString('MULTISMTP_IMAP_CONF_SERVER') ?: '(aucun)')."\n";
+print '  port    : '.(getDolGlobalInt('MULTISMTP_IMAP_CONF_PORT') ?: '(défaut)')
+	.' | TLS : '.(getDolGlobalInt('MULTISMTP_IMAP_CONF_TLS') ? 'oui' : 'NON (connexion en clair)')."\n";
+if (!getDolGlobalInt('MULTISMTP_IMAP_CONF_TLS') && getDolGlobalString('MULTISMTP_IMAP_CONF_SERVER')) {
+	print "  → acceptable si le serveur est sur la MÊME machine ; à vérifier avant de\n";
+	print "    reprendre tel quel, mmimail sait faire du ssl/tls.\n";
+}
+
+print "\n== Dépôt IMAP ==\n";
+$conflit = MmimailSender::multismtpDepositActive();
+print '  multismtp actif          : '.(isModEnabled('multismtp') ? 'oui' : 'non')."\n";
+print '  son dépôt IMAP actif     : '.(getDolGlobalInt('MULTISMTP_IMAP_ENABLED', 0) ? 'oui' : 'non')."\n";
+print '  reprise mmimail active   : '.(getDolGlobalInt('MMIMAIL_TAKEOVER_SENDING', 0) ? 'oui' : 'non')."\n";
+if ($conflit && getDolGlobalInt('MMIMAIL_TAKEOVER_SENDING', 0)) {
+	print "  ⚠ LES DEUX déposent : chaque envoi arriverait deux fois dans Envoyés.\n";
+	print "    mmimail s'abstient donc de déposer tant que multismtp le fait.\n";
+} elseif ($conflit) {
+	print "  → multismtp dépose seul aujourd'hui. Reprendre sa configuration, le\n";
+	print "    désactiver, puis activer MMIMAIL_TAKEOVER_SENDING.\n";
+}
+
+if ($opts['survey']) {
+	print "\n(--survey : rien n'a été écrit)\n";
+	$db->close();
+	exit(0);
+}
+
+// ─────────────────────────────── import ─────────────────────────────────────
+
+if ($opts['import']) {
+	if (!$opts['write']) {
+		print "\n(--write absent : rien n'a été écrit)\n";
+		$db->close();
+		exit(0);
+	}
+	print "\n== Import ==\n";
+	$ok = 0;
+	$ko = 0;
+	foreach ($aCreer as $row) {
+		$account = new MmimailAccount($db);
+		$account->label = trim((string) $row->firstname.' '.(string) $row->lastname);
+		if ($account->label === '') {
+			$account->label = (string) $row->login;
+		}
+		$account->email = (string) $row->email;
+		$account->imap_host = (string) ($row->imap_server !== '' && $row->imap_server !== null
+			? $row->imap_server : getDolGlobalString('MULTISMTP_IMAP_CONF_SERVER'));
+		$account->imap_port = (int) ($row->imap_port ? $row->imap_port
+			: (getDolGlobalInt('MULTISMTP_IMAP_CONF_PORT') ? getDolGlobalInt('MULTISMTP_IMAP_CONF_PORT') : 993));
+		$account->imap_encryption = mmimailEncryptionFromFlags(
+			$row->imap_tls !== null && $row->imap_tls !== '' ? $row->imap_tls : getDolGlobalInt('MULTISMTP_IMAP_CONF_TLS'),
+			0
+		);
+		$account->imap_login = (string) ($row->imap_id !== '' ? $row->imap_id : $row->email);
+		$account->imap_password = (string) $row->imap_pw;
+		$account->smtp_host = (string) $row->smtp_server;
+		$account->smtp_port = (int) $row->smtp_port ? (int) $row->smtp_port : 465;
+		$account->smtp_encryption = mmimailEncryptionFromFlags($row->smtp_tls, $row->smtp_starttls);
+		$account->smtp_login = (string) ($row->smtp_id !== '' ? $row->smtp_id : $row->email);
+		$account->smtp_password = (string) $row->smtp_pw;
+		$account->from_name = $account->label;
+		$account->fk_user_owner = (int) $row->fk_user;
+		// Créé INACTIF : un compte importé n'a jamais été testé, et une collecte
+		// qui démarre seule sur quinze boîtes d'un coup est difficile à arrêter.
+		$account->active = 0;
+
+		$res = $account->create($user);
+		if ($res > 0) {
+			$ok++;
+			print '  ✓ '.$row->login.' → compte '.$res." (inactif)\n";
+		} else {
+			$ko++;
+			print '  ✗ '.$row->login.' : '.$account->error."\n";
+		}
+	}
+	print "\n  créés : ".$ok.' | échecs : '.$ko."\n";
+	print "  Les comptes sont INACTIFS : les vérifier puis les activer un par un.\n";
+	print "  Les mots de passe sont chiffrés (dolEncrypt). llx_user2smtp est intacte.\n";
+}
+
+// ──────────────────────── désactivation de multismtp ────────────────────────
+
+if ($opts['disable']) {
+	print "\n== Désactivation de multismtp ==\n";
+	if (!$opts['write']) {
+		print "  (--write absent : rien n'a été écrit)\n";
+		print "  Ferait : MULTISMTP_IMAP_ENABLED=0, MULTISMTP_SMTP_ENABLED=0.\n";
+		print "  Le module reste installé ; sa table llx_user2smtp n'est pas touchée.\n";
+		$db->close();
+		exit(0);
+	}
+	// On éteint ses deux fonctions plutôt que de désinstaller le module : une
+	// désinstallation supprimerait llx_user2smtp, donc la seule copie des mots
+	// de passe, avant qu'on ait pu vérifier que la reprise fonctionne.
+	$n = 0;
+	foreach (array('MULTISMTP_IMAP_ENABLED', 'MULTISMTP_SMTP_ENABLED') as $k) {
+		if (dolibarr_set_const($db, $k, '0', 'chaine', 0, '', $conf->entity) > 0) {
+			$n++;
+			print '  ✓ '.$k." = 0\n";
+		} else {
+			print '  ✗ '.$k." : échec\n";
+		}
+	}
+	print "\n  ".$n." constante(s) mise(s) à 0. Le module reste installé et sa table\n";
+	print "  llx_user2smtp est intacte — c'est la seule copie des mots de passe\n";
+	print "  tant que la reprise n'est pas vérifiée.\n";
+}
+
+$db->close();

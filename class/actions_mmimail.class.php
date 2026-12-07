@@ -105,6 +105,18 @@ class ActionsMmimail
 			return 0;
 		}
 
+		// Si multismtp dépose déjà, nous NE déposons PAS : deux APPEND pour un
+		// seul envoi donneraient deux exemplaires dans Envoyés. Le message n'est
+		// pas perdu — la collecte le trouvera au prochain passage et le
+		// rattachera par son Message-ID, qui est le même.
+		if (MmimailSender::multismtpDepositActive()) {
+			dol_syslog('ActionsMmimail::sendMailAfter dépôt ignoré : multismtp dépose déjà'
+				.' (MULTISMTP_IMAP_ENABLED=1). Reprendre sa configuration puis le désactiver'
+				.' — scripts/mmimail_import_multismtp.php', LOG_WARNING);
+
+			return 0;
+		}
+
 		$id = $sender->archiveSentMessage($account, $object);
 		if ($id < 0) {
 			// Un dépôt raté ne doit jamais faire échouer un envoi déjà parti :
