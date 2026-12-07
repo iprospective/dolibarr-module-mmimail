@@ -48,7 +48,14 @@ class modMMIMail extends DolibarrModules
 		$this->descriptionlong = "MMIMailDescription";
 		$this->editor_name = 'MMI Mathieu Moulin iProspective';
 		$this->editor_url = 'https://iprospective.fr';
-		$this->version = '0.1';
+		// 'development' est le marqueur NATIF de Dolibarr : la liste des modules
+		// affiche alors un badge, et getVersion() renvoie la traduction de
+		// « Development ». Mieux qu'un numéro comme 0.1, qui ne dit rien de l'état
+		// réel à qui découvre le module — et ce module n'a pas encore été recetté
+		// en production.
+		//
+		// À remplacer par un vrai numéro de version au moment de la MEP (RM3340).
+		$this->version = 'development';
 		$this->const_name = 'MAIN_MODULE_'.strtoupper($this->name);
 		$this->picto = 'email';
 

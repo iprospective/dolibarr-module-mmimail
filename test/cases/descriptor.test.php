@@ -99,3 +99,14 @@ MmimailTestRun::ok(in_array('mmiexchangestab', $hooksAttendus, true),
 	'le contexte des échanges est déclaré');
 MmimailTestRun::ok(in_array('mail', $hooksAttendus, true),
 	'le contexte d\'envoi est déclaré');
+
+MmimailTestRun::group('Descripteur — état du module annoncé honnêtement');
+
+// 'development' est le marqueur natif de Dolibarr. Le module n'a pas été
+// recetté en production : annoncer « 0.1 » ne dit rien à qui le découvre,
+// alors que ce marqueur fait afficher un badge par le cœur.
+$desc = file_get_contents(dirname(dirname(dirname(__FILE__))).'/core/modules/modMMIMail.class.php');
+MmimailTestRun::ok(strpos($desc, "\$this->version = 'development';") !== false,
+	'le module s\'annonce en développement, pas sous un faux numéro de version');
+MmimailTestRun::ok(strpos($desc, 'RM3340') !== false,
+	'et le commentaire rappelle où poser un vrai numéro (la MEP)');
