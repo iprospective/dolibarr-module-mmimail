@@ -171,7 +171,12 @@ $account->smtp_login = $o['smtp_login'];
 $account->smtp_password = $smtpPass;
 $account->from_name = $o['from_name'];
 $account->fk_user_owner = $o['owner'];
-$account->active = $o['active'];
+// `sync_state`, et NON une propriété `active` : celle-ci n'existe pas sur la
+// classe, donc l'affecter ne faisait rien. Le compte restait désactivé par le
+// défaut SQL — ce qui tombait bien pour le cas par défaut, mais rendait
+// l'option --active inopérante en silence.
+$account->sync_state = $o['active']
+	? MmimailAccount::STATE_ACTIVE : MmimailAccount::STATE_DISABLED;
 
 $res = $account->create($user);
 if ($res > 0) {
