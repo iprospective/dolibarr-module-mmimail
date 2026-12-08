@@ -251,14 +251,26 @@ class MmimailReconcile
 		$complete = true;
 		foreach (array_keys($ordered) as $path) {
 			$flags = isset($all[$path]['flags']) ? (array) $all[$path]['flags'] : array();
-			if (in_array('\\Noselect', $flags, true) || in_array('\\NoSelect', $flags, true)) {
-				continue;
-			}
-			if ($account->isFolderExcluded($path, $delimiter)) {
-				// Un dossier qu'on ne collecte pas reste un endroit où le
-				// message peut être : on ne peut donc pas conclure « effacé »
-				// sans l'avoir regardé, mais on n'y indexe rien pour autant.
-				$complete = false;
+
+			// Le MÊME juge que la collecte (RM4091) : sans ça, la
+			// réconciliation retrouverait un message dans un dossier que la
+			// collecte refuse, et l'y relocaliserait.
+			$hors = MmimailSync::folderOutOfScope($account, $path, $flags, $delimiter);
+			if ($hors !== '') {
+				// Distinction qui compte pour la conclusion « supprimé du
+				// serveur ». Un dossier EXCLU, hors liste blanche ou spécial non
+				// collecté reste un endroit où le message peut être rangé : ne
+				// l'ayant pas regardé, on ne peut pas affirmer qu'il a disparu,
+				// et la recherche est déclarée incomplète.
+				//
+				// Un « noselect » n'est pas un dossier, et une VUE (\All,
+				// \Flagged) ne range rien — elle reflète des messages qui sont
+				// dans de vrais dossiers, lesquels sont fouillés par ailleurs.
+				// Ces deux cas ne rendent donc PAS la recherche incomplète.
+				if ($hors !== 'noselect' && $hors !== 'virtuel') {
+					$complete = false;
+				}
+
 				continue;
 			}
 
