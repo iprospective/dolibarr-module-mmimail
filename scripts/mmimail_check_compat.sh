@@ -125,6 +125,57 @@ verifie_signature() {
 verifie_signature restrictedArea core/lib/security.lib.php
 verifie_signature complete_head_from_modules core/lib/functions.lib.php
 
+# ───────────── 4b. le code respecte-t-il le phpmin ANNONCÉ ? ────────────────
+#
+# Le descripteur annonce une version minimale de PHP. Rien ne garantissait que le
+# code la respecte : une syntaxe ou une fonction plus récente s'y glisse sans
+# bruit, et le module casse chez qui tourne encore sur l'ancienne version.
+#
+# Le cas réel : l'ERP iProspective sert Dolibarr en PHP 7.4 (socket compta-74)
+# alors que le PHP en ligne de commande de la même machine est en 8.5. Un
+# `php -v` dans un terminal ne dit donc RIEN de ce qui exécute l'application —
+# c'est l'erreur que j'ai commise le 2026-12-08.
+echo
+echo "-- Respect du phpmin annoncé --"
+PHPMIN=$(grep -m1 'phpmin' "$MODULE/core/modules/modMMIMail.class.php" 2>/dev/null \
+	| grep -oE '[0-9]+, *[0-9]+' | tr -d ' ' | tr ',' '.')
+if [ -z "$PHPMIN" ]; then
+	echo "  ⚠ phpmin introuvable dans le descripteur"
+	AVERTS=$((AVERTS + 1))
+else
+	echo "  annoncé : PHP $PHPMIN"
+	BIN="php${PHPMIN}"
+	if command -v "$BIN" >/dev/null 2>&1; then
+		KO=0
+		NB=0
+		for f in $(find "$MODULE" -name '*.php' -not -path '*/test/fixtures/*' | sort); do
+			NB=$((NB + 1))
+			if ! "$BIN" -l "$f" 2>&1 | grep -q 'No syntax errors'; then
+				echo "  ✗ $(basename "$f") : syntaxe refusée par PHP $PHPMIN"
+				DEFAUTS=$((DEFAUTS + 1))
+				KO=$((KO + 1))
+			fi
+		done
+		echo "  $NB fichier(s) analysé(s) par PHP $PHPMIN, $KO en défaut"
+	else
+		echo "  ⚠ php$PHPMIN absent de cette machine : syntaxe non vérifiable ici"
+		AVERTS=$((AVERTS + 1))
+	fi
+	# Les fonctions, que le lint ne voit pas : il les accepte et elles manquent
+	# à l'exécution.
+	TROUVE=0
+	for fn in str_contains str_starts_with str_ends_with array_is_list enum_exists \
+		array_key_first_php8 fdiv get_debug_type; do
+		N=$(grep -rho "\b${fn}(" "$MODULE" --include='*.php' 2>/dev/null | wc -l)
+		if [ "$N" -gt 0 ]; then
+			echo "  ✗ $fn() : $N appel(s) — fonction absente de PHP $PHPMIN"
+			DEFAUTS=$((DEFAUTS + 1))
+			TROUVE=1
+		fi
+	done
+	[ "$TROUVE" -eq 0 ] && echo "  aucune fonction postérieure à PHP $PHPMIN"
+fi
+
 # ──────────────────── 5. colonnes de llx_actioncomm ─────────────────────────
 echo
 echo "-- Colonnes de llx_actioncomm (reprise d'agenda) --"
