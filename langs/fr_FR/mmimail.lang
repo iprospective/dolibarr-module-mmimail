@@ -149,3 +149,6 @@ MMIMailFolderSent=Envoyés
 MMIMailFolderTrash=Corbeille
 MMIMailFolderDrafts=Brouillons
 MMIMailFolderJunk=Indésirables
+MMIMailCollected=collecté
+MMIMailNotCollected=non collecté
+MMIMailSpecialFoldersNone=Aucun dossier spécial détecté. Utiliser « Tester la connexion » pour les faire reconnaître.

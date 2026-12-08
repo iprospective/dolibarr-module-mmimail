@@ -292,11 +292,33 @@ print '</td></tr>';
 if (!$editing && $id > 0) {
 	print '<tr><td>'.$langs->trans("MMIMailSyncState").'</td><td>'.mmimailSyncStateBadge($account).'</td></tr>';
 	print '<tr><td>'.$langs->trans("MMIMailSpecialFolders").'</td><td>';
-	$special = array_filter(array(
-		'Sent' => $account->folder_sent, 'Drafts' => $account->folder_drafts,
-		'Trash' => $account->folder_trash, 'Junk' => $account->folder_junk,
-	));
-	print $special ? dol_escape_htmltag(json_encode($special, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) : '<span class="opacitymedium">'.$langs->trans("MMIMailTestConnection").'</span>';
+	// Un couple « nature → nom du dossier sur le serveur ». Les deux coïncident
+	// souvent (le dossier des envois s'appelle « Sent »), ce qui donnait une
+	// impression de doublon quand cette ligne affichait le tableau brut en JSON.
+	// On nomme donc la nature en français et on dit, surtout, si le dossier est
+	// COLLECTÉ — c'est l'information utile depuis RM4091.
+	$natures = array(
+		'sent' => array('MMIMailFolderSent', $account->folder_sent),
+		'drafts' => array('MMIMailFolderDrafts', $account->folder_drafts),
+		'trash' => array('MMIMailFolderTrash', $account->folder_trash),
+		'junk' => array('MMIMailFolderJunk', $account->folder_junk),
+	);
+	$collectes = $account->collectedSpecials();
+	$lignes = array();
+	foreach ($natures as $cle => $def) {
+		list($libelle, $dossier) = $def;
+		if ((string) $dossier === '') {
+			continue;
+		}
+		$ligne = '<strong>'.$langs->trans($libelle).'</strong> → '.dol_escape_htmltag((string) $dossier);
+		$ligne .= in_array($cle, $collectes, true)
+			? ' <span class="badge badge-status4 badge-status">'.$langs->trans("MMIMailCollected").'</span>'
+			: ' <span class="opacitymedium small">('.$langs->trans("MMIMailNotCollected").')</span>';
+		$lignes[] = $ligne;
+	}
+	print !empty($lignes)
+		? implode('<br>', $lignes)
+		: '<span class="opacitymedium">'.$langs->trans("MMIMailSpecialFoldersNone").'</span>';
 	print '</td></tr>';
 	print '<tr><td>'.$langs->trans("MMIMailLastSync").'</td><td>'.($account->date_last_sync ? dol_print_date($account->date_last_sync, 'dayhour') : '—').'</td></tr>';
 }
