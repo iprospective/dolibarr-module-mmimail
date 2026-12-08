@@ -56,6 +56,20 @@ if ($action == 'add' || $action == 'update') {
 	$account->from_name = GETPOST('from_name', 'alphanohtml');
 	$account->fk_user_owner = GETPOSTINT('fk_user_owner');
 	$account->folders_excluded = GETPOST('folders_excluded', 'alphanohtml');
+	$account->folders_included = GETPOST('folders_included', 'alphanohtml');
+	$account->folder_customers = GETPOST('folder_customers', 'alphanohtml');
+	$account->folder_suppliers = GETPOST('folder_suppliers', 'alphanohtml');
+	$account->collect_scope = (GETPOST('collect_scope', 'aZ09') === 'all' ? 'all' : 'linked');
+	// L'écriture ne s'active que par une case explicitement cochée : rien dans
+	// le formulaire ne doit pouvoir l'autoriser par inadvertance.
+	$account->allow_write = GETPOST('allow_write', 'int') ? 1 : 0;
+	$specials = array();
+	foreach (array('sent', 'trash', 'drafts', 'junk') as $sp) {
+		if (GETPOST('collect_'.$sp, 'int')) {
+			$specials[] = $sp;
+		}
+	}
+	$account->collect_specials = implode(',', $specials);
 	// Un mot de passe vide ne remplace rien (cf. MmimailAccount::update).
 	$account->imap_password = GETPOST('imap_password', 'password');
 	$account->smtp_password = GETPOST('smtp_password', 'password');
@@ -196,6 +210,83 @@ print '<tr class="liste_titre"><td colspan="2">'.$langs->trans("MMIMailSyncState
 
 print '<tr><td>'.$langs->trans("MMIMailFoldersExcluded").'</td><td>';
 print $editing ? '<input type="text" class="minwidth300" name="folders_excluded" value="'.dol_escape_htmltag((string) $account->folders_excluded).'"> '.$form->textwithpicto('', $langs->trans("MMIMailFoldersExcludedHelp")) : dol_escape_htmltag(implode(', ', $account->getExcludedFolders()));
+print '</td></tr>';
+
+// ───────────────────── Périmètre de collecte (RM4091) ──────────────────────
+print '<tr><td colspan="2" class="liste_titre"><strong>'
+	.$langs->trans("MMIMailScopeSection").'</strong></td></tr>';
+
+print '<tr><td class="titlefield">'.$langs->trans("MMIMailCollectScope").'</td><td>';
+if ($editing) {
+	print '<select name="collect_scope" class="minwidth300">';
+	foreach (array('linked' => 'MMIMailScopeLinked', 'all' => 'MMIMailScopeAll') as $v => $lib) {
+		print '<option value="'.$v.'"'.($account->collect_scope === $v ? ' selected' : '').'>'
+			.$langs->trans($lib).'</option>';
+	}
+	print '</select> '.$form->textwithpicto('', $langs->trans("MMIMailCollectScopeHelp"));
+} else {
+	print $langs->trans($account->collect_scope === 'all' ? 'MMIMailScopeAll' : 'MMIMailScopeLinked');
+}
+print '</td></tr>';
+
+print '<tr><td>'.$langs->trans("MMIMailFoldersIncluded").'</td><td>';
+print $editing
+	? '<input type="text" class="minwidth300" name="folders_included" value="'
+		.dol_escape_htmltag((string) $account->folders_included).'"> '
+		.$form->textwithpicto('', $langs->trans("MMIMailFoldersIncludedHelp"))
+	: ((string) $account->folders_included !== ''
+		? dol_escape_htmltag((string) $account->folders_included)
+		: '<span class="opacitymedium">'.$langs->trans("MMIMailFoldersIncludedNone").'</span>');
+print '</td></tr>';
+
+print '<tr><td>'.$langs->trans("MMIMailCollectSpecials").'</td><td>';
+$dejaCollectes = $account->collectedSpecials();
+foreach (array('sent' => 'MMIMailFolderSent', 'trash' => 'MMIMailFolderTrash',
+	'drafts' => 'MMIMailFolderDrafts', 'junk' => 'MMIMailFolderJunk') as $sp => $lib) {
+	$coche = in_array($sp, $dejaCollectes, true);
+	if ($editing) {
+		print '<label class="paddingright"><input type="checkbox" name="collect_'.$sp.'" value="1"'
+			.($coche ? ' checked' : '').'> '.$langs->trans($lib).'</label>';
+	} elseif ($coche) {
+		print '<span class="badge badge-status4 badge-status marginrightonly">'.$langs->trans($lib).'</span>';
+	}
+}
+if (!$editing && empty($dejaCollectes)) {
+	print '<span class="opacitymedium">'.$langs->trans("MMIMailCollectSpecialsNone").'</span>';
+}
+print $editing ? ' '.$form->textwithpicto('', $langs->trans("MMIMailCollectSpecialsHelp")) : '';
+print '</td></tr>';
+
+print '<tr><td>'.$langs->trans("MMIMailFolderCustomers").'</td><td>';
+print $editing
+	? '<input type="text" class="minwidth200" name="folder_customers" value="'
+		.dol_escape_htmltag((string) $account->folder_customers).'"> '
+		.$form->textwithpicto('', $langs->trans("MMIMailFolderPartiesHelp"))
+	: dol_escape_htmltag((string) $account->folder_customers);
+print '</td></tr>';
+print '<tr><td>'.$langs->trans("MMIMailFolderSuppliers").'</td><td>';
+print $editing
+	? '<input type="text" class="minwidth200" name="folder_suppliers" value="'
+		.dol_escape_htmltag((string) $account->folder_suppliers).'">'
+	: dol_escape_htmltag((string) $account->folder_suppliers);
+print '</td></tr>';
+
+// ──────────────────── Écriture sur la boîte (RM4091) ───────────────────────
+// Séparé du reste et annoncé comme tel : c'est le seul réglage de cette page
+// qui autorise le module à MODIFIER la messagerie de quelqu'un.
+print '<tr><td colspan="2" class="liste_titre"><strong>'
+	.$langs->trans("MMIMailWriteSection").'</strong></td></tr>';
+print '<tr><td class="titlefield">'.$langs->trans("MMIMailAllowWrite").'</td><td>';
+if ($editing) {
+	print '<label><input type="checkbox" name="allow_write" value="1"'
+		.(!empty($account->allow_write) ? ' checked' : '').'> '
+		.$langs->trans("MMIMailAllowWriteLabel").'</label>';
+	print '<br><span class="opacitymedium small">'.$langs->trans("MMIMailAllowWriteHelp").'</span>';
+} else {
+	print !empty($account->allow_write)
+		? '<span class="badge badge-status8 badge-status">'.$langs->trans("MMIMailWriteAllowed").'</span>'
+		: '<span class="badge badge-status4 badge-status">'.$langs->trans("MMIMailReadOnly").'</span>';
+}
 print '</td></tr>';
 
 if (!$editing && $id > 0) {

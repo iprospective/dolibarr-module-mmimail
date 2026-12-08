@@ -122,3 +122,30 @@ MMIMailMove=Déplacer
 MMIMailTrash=Mettre à la corbeille
 MMIMailTrashHint=Le message est déplacé dans la Corbeille, jamais effacé définitivement : il reste récupérable depuis n'importe quel client de messagerie.
 MMIMailNoActionNoLocation=Aucune action possible : ce message n'a pas d'exemplaire sur le serveur (repris de l'agenda).
+# RM4091 — périmètre de collecte et écriture
+MMIMailScopeSection=Périmètre de collecte
+MMIMailCollectScope=Ce que l'on indexe
+MMIMailScopeLinked=Seulement les messages liés à un tiers ou un contact
+MMIMailScopeAll=Tous les messages des dossiers autorisés
+MMIMailCollectScopeHelp=« Seulement les messages liés » garde la base petite : un message dont aucune adresse n'est connue de Dolibarr n'est pas indexé. Il n'est pas perdu pour autant — il reste sur le serveur, le webmail le lit directement, et créer le tiers depuis là le fera entrer à la collecte suivante.
+MMIMailFoldersIncluded=Dossiers à collecter
+MMIMailFoldersIncludedHelp=Liste blanche, séparée par des virgules. Laissée vide, tous les dossiers sont collectés sauf ceux exclus. Renseignée, SEULS ces dossiers et leurs sous-dossiers le sont : indiquer « Clients » suffit pour Clients/Durand/2026.
+MMIMailFoldersIncludedNone=tous, sauf les dossiers exclus
+MMIMailCollectSpecials=Dossiers spéciaux collectés
+MMIMailCollectSpecialsHelp=« Envoyés » complète chaque échange avec vos réponses. Un brouillon n'a jamais été envoyé, une corbeille a été vidée volontairement, et les indésirables sont surtout du bruit — à cocher seulement si vous les voulez dans l'index.
+MMIMailCollectSpecialsNone=aucun
+MMIMailFolderCustomers=Dossier parent des clients
+MMIMailFolderSuppliers=Dossier parent des fournisseurs
+MMIMailFolderPartiesHelp=Facultatif. Sert à reconnaître le correspondant quand l'adresse seule ne suffit pas, et à présenter l'arborescence.
+MMIMailWriteSection=Écriture sur la boîte
+MMIMailAllowWrite=Autorisation
+MMIMailAllowWriteLabel=Autoriser le module à modifier cette boîte
+MMIMailAllowWriteHelp=Décoché, le module ne fait que LIRE : il ne pose aucun drapeau, ne déplace aucun message et ne dépose rien dans les Envoyés. C'est le réglage par défaut, à conserver tant que vous n'avez pas vu le module à l'œuvre sur cette boîte.
+MMIMailWriteAllowed=Écriture autorisée
+MMIMailReadOnly=Lecture seule
+# Noms des dossiers spéciaux (distincts de MMIMailSent, qui est une direction,
+# et de MMIMailTrash, qui est l'action de mettre à la corbeille).
+MMIMailFolderSent=Envoyés
+MMIMailFolderTrash=Corbeille
+MMIMailFolderDrafts=Brouillons
+MMIMailFolderJunk=Indésirables
