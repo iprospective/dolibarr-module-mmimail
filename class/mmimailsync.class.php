@@ -89,19 +89,25 @@ class MmimailSync
 	{
 		$entetes = isset($data['headers']) ? (array) $data['headers'] : array();
 		$out = array();
-		foreach (array('from', 'sender', 'reply_to') as $champ) {
+
+		// Un en-tête peut arriver sous forme de TABLEAU quand le message le
+		// porte plusieurs fois — c'est légal, et « Cc: » répété est courant sur
+		// les listes de diffusion. Le forcer en chaîne donnait « Array » et
+		// perdait TOUS les destinataires : le filtre ne jugeait plus que sur
+		// l'expéditeur, et un message venu d'un inconnu mais adressé à un client
+		// était écarté à tort. Repéré par l'avertissement « Array to string
+		// conversion » dans une collecte réelle de 58 601 messages.
+		foreach (array('from', 'sender', 'reply_to', 'to', 'cc', 'bcc') as $champ) {
 			$v = isset($entetes[$champ]) ? $entetes[$champ] : '';
-			foreach (MmimailParser::parseAddressList((string) $v) as $a) {
-				if (!empty($a['email'])) {
-					$out[] = strtolower($a['email']);
+			foreach ((is_array($v) ? $v : array($v)) as $brut) {
+				if (is_array($brut)) {
+					// Imbrication plus profonde : on ne devine pas, on ignore.
+					continue;
 				}
-			}
-		}
-		foreach (array('to', 'cc', 'bcc') as $champ) {
-			$v = isset($entetes[$champ]) ? $entetes[$champ] : '';
-			foreach (MmimailParser::parseAddressList((string) $v) as $a) {
-				if (!empty($a['email'])) {
-					$out[] = strtolower($a['email']);
+				foreach (MmimailParser::parseAddressList((string) $brut) as $a) {
+					if (!empty($a['email'])) {
+						$out[] = strtolower($a['email']);
+					}
 				}
 			}
 		}

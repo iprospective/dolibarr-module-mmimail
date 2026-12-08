@@ -207,3 +207,38 @@ MmimailTestRun::ok(strpos($corps, "\$hors !== 'noselect' && \$hors !== 'virtuel'
 	'un dossier non fouillé rend la recherche incomplète, un noselect ou une vue non');
 MmimailTestRun::ok(strpos($corps, '$complete = false') !== false,
 	'et l\'incomplétude est bien enregistrée — sinon on marquerait « supprimé » à tort');
+
+MmimailTestRun::group('Sélective — un en-tête répété est un TABLEAU');
+
+// Défaut trouvé par l'avertissement « Array to string conversion » pendant une
+// collecte réelle de 58 601 messages. Un en-tête porté plusieurs fois par un
+// message arrive sous forme de tableau — « Cc: » répété est courant sur les
+// listes de diffusion. Le forcer en chaîne donnait « Array » : TOUS les
+// destinataires étaient perdus, et le filtre ne jugeait plus que sur
+// l'expéditeur. Un message venu d'un inconnu mais adressé à un client était
+// donc écarté à tort.
+$simple = MmimailSync::messageEmails(array('headers' => array(
+	'from' => 'a@x.fr', 'to' => 'b@y.fr')));
+MmimailTestRun::ok(in_array('a@x.fr', $simple, true), 'en-tête simple : expéditeur lu');
+MmimailTestRun::ok(in_array('b@y.fr', $simple, true), 'et destinataire lu');
+
+$multiple = MmimailSync::messageEmails(array('headers' => array(
+	'from' => 'a@x.fr', 'cc' => array('b@y.fr', 'c@z.fr'))));
+MmimailTestRun::ok(in_array('b@y.fr', $multiple, true),
+	'en-tête RÉPÉTÉ (tableau) : premier destinataire lu');
+MmimailTestRun::ok(in_array('c@z.fr', $multiple, true), 'et le second aussi');
+MmimailTestRun::ok(!in_array('array', $multiple, true), 'aucun « Array » ne se glisse dans la liste');
+
+// Plusieurs adresses dans UNE seule valeur, le cas le plus fréquent.
+$liste = MmimailSync::messageEmails(array('headers' => array(
+	'to' => 'un@x.fr, deux@y.fr, "Nom, Prénom" <trois@z.fr>')));
+foreach (array('un@x.fr', 'deux@y.fr', 'trois@z.fr') as $attendu) {
+	MmimailTestRun::ok(in_array($attendu, $liste, true), 'liste d\'adresses : '.$attendu);
+}
+
+// Robustesse : rien ne doit lever, quelle que soit la forme reçue.
+foreach (array(array(), array('headers' => array()), array('headers' => array('to' => array(array('imbriqué')))),
+	array('headers' => array('to' => null))) as $n => $cas) {
+	$r = MmimailSync::messageEmails($cas);
+	MmimailTestRun::ok(is_array($r), 'forme inattendue n°'.($n + 1).' : rend un tableau sans lever');
+}
