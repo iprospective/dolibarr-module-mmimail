@@ -157,3 +157,42 @@ MmimailAcl::resetCache();
 MmimailTestRun::same(array(), $folders->tree($sansDroit, 0),
 	'sans boîte autorisée, aucun dossier n\'est révélé');
 MmimailAcl::resetCache();
+
+MmimailTestRun::group('Dossiers — les accents, encodés en UTF-7 modifié par IMAP');
+
+// IMAP n'encode pas les noms en UTF-8 mais en UTF-7 MODIFIÉ (RFC 3501 §5.1.3) :
+// « é » s'y écrit « &AOk- ». Un dossier « Asso Bénévolat » arrivait donc du
+// serveur sous la forme « Asso B&AOk-n&AOk-volat », et s'affichait tel quel.
+// Signalé par le demandeur sur sa propre boîte.
+MmimailTestRun::same('Asso Bénévolat', MmimailFolders::displayName('Asso B&AOk-n&AOk-volat'),
+	'deux « é » dans un même nom');
+MmimailTestRun::same('Relevé', MmimailFolders::displayName('Relev&AOk-'), 'un « é » final');
+MmimailTestRun::same('Envoyés', MmimailFolders::displayName('Envoy&AOk-s'), '« Envoyés »');
+MmimailTestRun::same('Café', MmimailFolders::displayName('Caf&AOk-'), 'un mot court');
+
+// Le chemin complet, séparateurs compris.
+MmimailTestRun::same('INBOX.01 - Clients.Asso Bénévolat',
+	MmimailFolders::displayName('INBOX.01 - Clients.Asso B&AOk-n&AOk-volat'),
+	'un chemin entier est décodé, séparateurs conservés');
+
+// Ce qui n'est pas encodé doit sortir INTACT : c'est la grande majorité des
+// dossiers, et une conversion hasardeuse les abîmerait.
+foreach (array('INBOX', 'INBOX.01 - Clients', 'Sent', 'INBOX.40 - Newsletters',
+	'Clients/Durand', '') as $nu) {
+	MmimailTestRun::same($nu, MmimailFolders::displayName($nu),
+		'laissé intact : '.($nu !== '' ? $nu : '(chaîne vide)'));
+}
+
+// Une séquence invalide ne doit pas vider le nom : illisible vaut mieux que rien.
+$casse = MmimailFolders::displayName('Dossier &INVALIDE');
+MmimailTestRun::ok($casse !== '' && is_string($casse),
+	'une séquence douteuse rend quand même un nom, jamais une chaîne vide');
+
+// Et surtout : le CHEMIN reste la clé technique, non décodée. Le décoder en
+// base casserait toutes les commandes IMAP (SELECT, EXAMINE, MOVE).
+$src = file_get_contents(dirname(dirname(dirname(__FILE__))).'/class/mmimailfolders.class.php');
+$i = strpos($src, "'name' => self::displayName(");
+MmimailTestRun::ok($i !== false, 'l\'arbre décode le NOM affiché');
+$ligne = substr($src, $i, 120);
+MmimailTestRun::ok(strpos($ligne, "'path' => \$courant") !== false,
+	'et garde le CHEMIN brut à côté — c\'est lui qu\'IMAP attend');

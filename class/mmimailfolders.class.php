@@ -48,6 +48,46 @@ class MmimailFolders
 	// ─────────────────────────────── pur ────────────────────────────────────
 
 	/**
+	 * Le nom d'un dossier tel qu'on le montre à un humain.
+	 *
+	 * IMAP n'encode pas les noms de dossiers en UTF-8 mais en **UTF-7 modifié**
+	 * (RFC 3501 § 5.1.3), une variante où « é » s'écrit « &AOk- ». Un dossier
+	 * « Asso Bénévolat » arrive donc du serveur sous la forme
+	 * « Asso B&AOk-n&AOk-volat », et c'est ainsi qu'il s'affichait.
+	 *
+	 * Le décodage se fait **à l'affichage seulement**. Le nom BRUT reste la clé
+	 * technique : c'est lui qu'on envoie dans un SELECT, lui qu'on stocke dans
+	 * `mmimail_location.folder`, lui qui identifie le dossier. Décoder en base
+	 * casserait toutes les commandes IMAP.
+	 *
+	 * mbstring sait le faire (encodage « UTF7-IMAP »), et l'aller-retour est
+	 * fidèle — vérifié sur des noms réels. En cas d'échec on rend le nom brut :
+	 * illisible vaut mieux que vide.
+	 *
+	 * @param  string $raw Nom tel que le serveur l'a donné
+	 * @return string      Nom lisible, en UTF-8
+	 */
+	public static function displayName($raw)
+	{
+		$raw = (string) $raw;
+		if ($raw === '' || strpos($raw, '&') === false) {
+			// Pas de séquence encodée : rien à faire, et on évite une
+			// conversion inutile sur la grande majorité des dossiers.
+			return $raw;
+		}
+		if (!function_exists('mb_convert_encoding')) {
+			return $raw;
+		}
+		try {
+			$decode = mb_convert_encoding($raw, 'UTF-8', 'UTF7-IMAP');
+		} catch (Throwable $e) {
+			return $raw;
+		}
+
+		return ($decode === false || $decode === null || $decode === '') ? $raw : $decode;
+	}
+
+	/**
 	 * Construit l'arbre depuis une liste plate de dossiers. PURE.
 	 *
 	 * Les dossiers intermédiaires ABSENTS de la liste sont créés au passage :
@@ -74,7 +114,7 @@ class MmimailFolders
 			foreach ($parts as $i => $part) {
 				$courant = ($courant === '' ? $part : $courant.$separator.$part);
 				if (!isset($noeuds[$courant])) {
-					$noeuds[$courant] = array('name' => $part, 'path' => $courant,
+					$noeuds[$courant] = array('name' => self::displayName($part), 'path' => $courant,
 						'depth' => $i, 'total' => 0, 'unread' => 0, 'own' => false);
 				}
 			}
