@@ -153,6 +153,21 @@ class MmimailActions
 			return null;
 		}
 
+		// LE garde-fou. Il est ici et pas dans chaque méthode, parce que toutes
+		// passent par openFor() avant de toucher au serveur : en ajouter une
+		// nouvelle sans ce contrôle est donc impossible par construction.
+		//
+		// Une boîte en lecture seule ne se fait ni marquer, ni déplacer, ni
+		// vider. C'est le réglage par défaut, et celui qu'on garde tant qu'on
+		// n'a pas regardé le module travailler.
+		if (!$account->allowsWrite()) {
+			$this->error = 'Cette boîte est en LECTURE SEULE : le module n\'y modifie rien.'
+				.' Pour autoriser les actions (drapeaux, déplacement, corbeille),'
+				.' cocher « autoriser l\'écriture » sur la fiche du compte.';
+
+			return null;
+		}
+
 		$sync = new MmimailSync($this->db);
 		$protocol = $sync->openProtocol($account);
 		if ($protocol === null) {

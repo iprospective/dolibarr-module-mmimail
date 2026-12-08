@@ -80,6 +80,187 @@ class MmimailSync
 	}
 
 	/**
+	 * Les adresses email d'un message, expéditeur et destinataires confondus.
+	 *
+	 * @param  array $data Données préparées par buildData/storeOne
+	 * @return array       Adresses, en minuscules
+	 */
+	public static function messageEmails($data)
+	{
+		$entetes = isset($data['headers']) ? (array) $data['headers'] : array();
+		$out = array();
+		foreach (array('from', 'sender', 'reply_to') as $champ) {
+			$v = isset($entetes[$champ]) ? $entetes[$champ] : '';
+			foreach (MmimailParser::parseAddressList((string) $v) as $a) {
+				if (!empty($a['email'])) {
+					$out[] = strtolower($a['email']);
+				}
+			}
+		}
+		foreach (array('to', 'cc', 'bcc') as $champ) {
+			$v = isset($entetes[$champ]) ? $entetes[$champ] : '';
+			foreach (MmimailParser::parseAddressList((string) $v) as $a) {
+				if (!empty($a['email'])) {
+					$out[] = strtolower($a['email']);
+				}
+			}
+		}
+
+		return array_values(array_unique($out));
+	}
+
+	/**
+	 * Ce dossier est-il dans la liste blanche du compte ?
+	 *
+	 * Liste vide : tout passe (seules les exclusions jouent). Liste renseignée :
+	 * SEULS ces dossiers et leurs sous-dossiers sont collectés.
+	 *
+	 * L'héritage aux sous-dossiers est voulu : déclarer « Clients » doit suffire
+	 * pour avoir « Clients/Durand » et « Clients/Durand/2026 », sinon la liste
+	 * devrait être tenue à jour à chaque nouveau client — ce que personne ne
+	 * fait.
+	 *
+	 * @param  MmimailAccount $account   Compte
+	 * @param  string         $path      Chemin du dossier
+	 * @param  string         $delimiter Séparateur de hiérarchie
+	 * @return bool                      Vrai si le dossier est à collecter
+	 */
+	public static function folderIncluded(MmimailAccount $account, $path, $delimiter = '')
+	{
+		$liste = array();
+		foreach (explode(',', (string) $account->folders_included) as $f) {
+			$f = trim($f);
+			if ($f !== '') {
+				$liste[] = MmimailAccount::normalizeFolderName($f);
+			}
+		}
+		if (empty($liste)) {
+			return true;
+		}
+
+		$delimiter = ($delimiter !== '' ? $delimiter : ($account->hierarchy_delimiter ?: '/'));
+		$segments = explode($delimiter, (string) $path);
+
+		// Le dossier lui-même, ou n'importe lequel de ses PARENTS, suffit.
+		$courant = array();
+		foreach ($segments as $seg) {
+			$courant[] = $seg;
+			$chemin = MmimailAccount::normalizeFolderName(implode($delimiter, $courant));
+			$feuille = MmimailAccount::normalizeFolderName($seg);
+			if (in_array($chemin, $liste, true) || in_array($feuille, $liste, true)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * La nature spéciale d'un dossier : sent, trash, drafts, junk, ou ''.
+	 *
+	 * On se fie d'abord aux marqueurs SPECIAL-USE annoncés par le serveur
+	 * (RFC 6154), qui sont fiables quand ils sont là, puis à ce que le compte a
+	 * enregistré, puis au nom — dans cet ordre, du plus sûr au plus approximatif.
+	 *
+	 * @param  array          $flags   Drapeaux du dossier
+	 * @param  MmimailAccount $account Compte
+	 * @param  string         $path    Chemin du dossier
+	 * @return string                  Nature, ou '' si c'est un dossier ordinaire
+	 */
+	public static function specialKind($flags, MmimailAccount $account, $path)
+	{
+		$correspondance = array('\\sent' => 'sent', '\\trash' => 'trash',
+			'\\drafts' => 'drafts', '\\junk' => 'junk');
+		foreach ((array) $flags as $f) {
+			$f = strtolower(trim((string) $f));
+			if (isset($correspondance[$f])) {
+				return $correspondance[$f];
+			}
+		}
+
+		$norm = MmimailAccount::normalizeFolderName($path);
+		foreach (array('sent' => $account->folder_sent, 'trash' => $account->folder_trash,
+			'drafts' => $account->folder_drafts, 'junk' => $account->folder_junk) as $nature => $declare) {
+			if ((string) $declare !== '' && MmimailAccount::normalizeFolderName($declare) === $norm) {
+				return $nature;
+			}
+		}
+
+		// Dernier recours, le nom. Volontairement court : deviner trop large
+		// ferait écarter un dossier ordinaire que l'utilisateur veut collecter.
+		$noms = array('sent' => array('sent', 'envoyes', 'envoyes', 'elements envoyes'),
+			'trash' => array('trash', 'corbeille', 'deleted', 'deleted items'),
+			'drafts' => array('drafts', 'brouillons'),
+			'junk' => array('junk', 'spam', 'indesirables', 'courrier indesirable'));
+		foreach ($noms as $nature => $variantes) {
+			foreach ($variantes as $v) {
+				if ($norm === MmimailAccount::normalizeFolderName($v)) {
+					return $nature;
+				}
+			}
+		}
+
+		return '';
+	}
+
+	/**
+	 * Faut-il indexer ce message, ou seulement l'ignorer ?
+	 *
+	 * En mode « linked » — le défaut — on n'indexe que les messages dont au
+	 * moins une adresse est rattachée à un tiers ou à un contact de Dolibarr.
+	 * C'est ce qui fait la différence entre un index de quelques dizaines de
+	 * milliers de messages utiles et un index de tout le courrier reçu depuis
+	 * dix ans, publicités comprises.
+	 *
+	 * Ce qui n'est pas indexé n'est pas perdu : les messages restent sur le
+	 * serveur IMAP, le webmail les lit EN DIRECT, et créer le tiers depuis là
+	 * les fera entrer dans l'index à la passe suivante.
+	 *
+	 * Les adresses internes ne comptent pas : un message entre deux collègues
+	 * n'est pas « rattaché à un client » parce qu'ils sont tous deux dans la
+	 * table des contacts.
+	 *
+	 * @param  DoliDB $db     Base
+	 * @param  array  $emails Adresses email du message (expéditeur et destinataires)
+	 * @param  string $scope  'linked' ou 'all'
+	 * @return bool           Vrai s'il faut indexer
+	 */
+	public static function shouldIndex(DoliDB $db, $emails, $scope = 'linked')
+	{
+		if ($scope !== 'linked') {
+			return true;
+		}
+
+		$propres = array();
+		foreach ((array) $emails as $e) {
+			$e = strtolower(trim((string) $e));
+			if ($e !== '' && strpos($e, '@') !== false) {
+				$propres[$e] = true;
+			}
+		}
+		if (empty($propres)) {
+			return false;
+		}
+
+		// On cherche par EMAIL et non par identifiant d'adresse : la décision se
+		// prend avant que l'écriture ne crée la moindre ligne. Chercher par
+		// identifiant aurait obligé à créer les adresses d'abord, donc à salir
+		// la base pour les messages qu'on écarte — précisément ce qu'on évite.
+		$liste = array();
+		foreach (array_keys($propres) as $e) {
+			$liste[] = "'".$db->escape($e)."'";
+		}
+		$sql = "SELECT COUNT(*) n FROM ".MAIN_DB_PREFIX."mmimail_address a";
+		$sql .= " INNER JOIN ".MAIN_DB_PREFIX."mmimail_address_link l ON l.fk_address = a.rowid";
+		$sql .= " WHERE a.email IN (".implode(',', $liste).")";
+		$sql .= " AND l.element_type IN ('societe', 'socpeople')";
+		$resql = $db->query($sql);
+		$n = ($resql && ($o = $db->fetch_object($resql))) ? (int) $o->n : 0;
+
+		return $n > 0;
+	}
+
+	/**
 	 * Ce dossier est-il une VUE plutôt qu'un rangement ?
 	 *
 	 * Fonction pure, pour qu'elle se teste sans serveur. Les marqueurs
@@ -158,6 +339,20 @@ class MmimailSync
 			}
 			if ($account->isFolderExcluded($path, $delimiter)) {
 				dol_syslog('MmimailSync: dossier exclu '.$path, LOG_DEBUG);
+				continue;
+			}
+			// Liste blanche : si elle est renseignée, rien d'autre n'est
+			// collecté. C'est l'inverse de l'exclusion, et c'est ce qu'on veut
+			// pour brancher le module sur sa propre messagerie sans y faire
+			// entrer dix ans de courrier.
+			if (!self::folderIncluded($account, $path, $delimiter)) {
+				dol_syslog('MmimailSync: hors liste blanche '.$path, LOG_DEBUG);
+				continue;
+			}
+			// Dossiers spéciaux : seuls ceux que le compte réclame.
+			$special = self::specialKind($flags, $account, $path);
+			if ($special !== '' && !in_array($special, $account->collectedSpecials(), true)) {
+				dol_syslog('MmimailSync: spécial non collecté ('.$special.') '.$path, LOG_DEBUG);
 				continue;
 			}
 			if ($this->syncFolder($protocol, $account, $path, $limitPerFolder) < 0) {
@@ -495,6 +690,16 @@ class MmimailSync
 
 		if ($this->dry_run) {
 			return 1;
+		}
+
+		// Collecte sélective : en mode « linked », un message dont aucune adresse
+		// n'est rattachée à un tiers ou un contact n'entre pas dans l'index. Il
+		// reste sur le serveur et le webmail le lit en direct ; créer le tiers
+		// depuis là le fera entrer à la passe suivante.
+		if (!self::shouldIndex($this->db, self::messageEmails($data), (string) $account->collect_scope)) {
+			$this->stats['skipped']++;
+
+			return 0;
 		}
 
 		$message = new MmimailMessage($this->db);

@@ -234,6 +234,15 @@ class MmimailSender
 	 */
 	public function archiveSentMessage(MmimailAccount $account, $mailfile)
 	{
+		// Même règle que pour les actions : une boîte en lecture seule ne reçoit
+		// pas de dépôt. L'envoi part quand même — ce n'est pas au module de
+		// décider qu'un email ne doit pas sortir — mais il n'écrit pas dans les
+		// Envoyés de quelqu'un qui ne l'a pas autorisé.
+		if (!$account->allowsWrite()) {
+			$this->error = 'Boîte en lecture seule : aucun dépôt dans les Envoyés.';
+
+			return -1;
+		}
 		$raw = $this->buildRawMessage($mailfile);
 		if ($raw === '') {
 			return -1;
