@@ -282,7 +282,7 @@ $resCount = $db->query("SELECT COUNT(*) n".$fromWhere);
 $nbtotal = ($resCount && ($o = $db->fetch_object($resCount))) ? (int) $o->n : 0;
 
 print_barre_liste(
-	($folder !== '' ? dol_escape_htmltag($folder) : $langs->trans("MMIMailAllFolders")),
+	($folder !== '' ? dol_escape_htmltag(MmimailFolders::displayName($folder)) : $langs->trans("MMIMailAllFolders")),
 	$page, $selfUrl, mmimailWebmailQueryString(), '', '', '', $nbtotal, $nbtotal, 'email', 0, '', '', $limit
 );
 
@@ -386,8 +386,10 @@ if ($openId > 0) {
 					if (empty($d['own'])) {
 						continue;
 					}
+					// La valeur reste le chemin BRUT (c'est elle qu'IMAP attend),
+					// seul le libellé est décodé.
 					print '<option value="'.dol_escape_htmltag($d['path']).'">'
-						.dol_escape_htmltag($d['path']).'</option>';
+						.dol_escape_htmltag(MmimailFolders::displayName($d['path'])).'</option>';
 				}
 				print '</select> <input type="submit" class="button small" value="'
 					.$langs->trans('MMIMailMove').'">';
