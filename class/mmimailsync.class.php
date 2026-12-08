@@ -110,6 +110,57 @@ class MmimailSync
 	}
 
 	/**
+	 * Ce dossier est-il dans le périmètre autorisé de ce compte ?
+	 *
+	 * UNE seule fonction répond, pour la collecte comme pour la réconciliation.
+	 * C'est le point : deux listes de règles à tenir d'accord divergent au
+	 * premier ajout, et l'écart ne se voit pas. Ici il se verrait tout de
+	 * suite — la réconciliation retrouverait un message dans un dossier que la
+	 * collecte refuse, et le relocaliserait là.
+	 *
+	 * Les cinq raisons d'écarter un dossier, dans l'ordre où elles coûtent le
+	 * moins cher à évaluer :
+	 *
+	 *   1. `\Noselect` : ce n'est pas un dossier mais un nœud d'arborescence ;
+	 *   2. une VUE (`\All`, `\Flagged`) : elle représente d'autres messages au
+	 *      lieu d'en contenir. Y relocaliser un message serait absurde — il n'y
+	 *      est pas « rangé », il y est reflété ;
+	 *   3. une exclusion explicite, héritée par les sous-dossiers ;
+	 *   4. hors liste blanche, quand elle est renseignée ;
+	 *   5. un dossier spécial que le compte ne collecte pas.
+	 *
+	 * @param  MmimailAccount $account   Compte
+	 * @param  string         $path      Chemin du dossier
+	 * @param  array          $flags     Drapeaux annoncés par LIST
+	 * @param  string         $delimiter Séparateur de hiérarchie
+	 * @return string                    '' si autorisé, sinon la raison du refus
+	 */
+	public static function folderOutOfScope(MmimailAccount $account, $path, $flags = array(), $delimiter = '')
+	{
+		foreach ((array) $flags as $f) {
+			$f = strtolower(trim((string) $f));
+			if ($f === '\\noselect') {
+				return 'noselect';
+			}
+		}
+		if (self::isVirtualFolder($flags)) {
+			return 'virtuel';
+		}
+		if ($account->isFolderExcluded($path, $delimiter)) {
+			return 'exclu';
+		}
+		if (!self::folderIncluded($account, $path, $delimiter)) {
+			return 'hors liste blanche';
+		}
+		$special = self::specialKind($flags, $account, $path);
+		if ($special !== '' && !in_array($special, $account->collectedSpecials(), true)) {
+			return 'spécial non collecté ('.$special.')';
+		}
+
+		return '';
+	}
+
+	/**
 	 * Ce dossier est-il dans la liste blanche du compte ?
 	 *
 	 * Liste vide : tout passe (seules les exclusions jouent). Liste renseignée :
@@ -321,40 +372,12 @@ class MmimailSync
 		$error = 0;
 		foreach ($folders as $path => $info) {
 			$flags = isset($info['flags']) ? (array) $info['flags'] : array();
-			if (in_array('\\Noselect', $flags, true) || in_array('\\NoSelect', $flags, true)) {
+			$hors = self::folderOutOfScope($account, $path, $flags, $delimiter);
+			if ($hors !== '') {
+				dol_syslog('MmimailSync: dossier écarté ('.$hors.') '.$path, LOG_DEBUG);
 				continue;
 			}
-			// Les dossiers VIRTUELS ne sont pas des rangements mais des VUES :
-			// \All contient tous les messages de la boîte, \Flagged tous ceux
-			// qui sont suivis. Les collecter crée un second emplacement pour
-			// chaque message — constaté le 2026-12-07 sur la boîte de test, où
-			// Dovecot expose « virtual.All » : 5 messages devenaient 10
-			// emplacements, et le même courrier s'affichait deux fois.
-			//
-			// Ils sont sélectionnables, donc le filtre \Noselect ne les attrape
-			// pas. C'est leur marqueur SPECIAL-USE (RFC 6154) qui les désigne.
-			if (self::isVirtualFolder($flags)) {
-				dol_syslog('MmimailSync: dossier virtuel ignoré '.$path, LOG_DEBUG);
-				continue;
-			}
-			if ($account->isFolderExcluded($path, $delimiter)) {
-				dol_syslog('MmimailSync: dossier exclu '.$path, LOG_DEBUG);
-				continue;
-			}
-			// Liste blanche : si elle est renseignée, rien d'autre n'est
-			// collecté. C'est l'inverse de l'exclusion, et c'est ce qu'on veut
-			// pour brancher le module sur sa propre messagerie sans y faire
-			// entrer dix ans de courrier.
-			if (!self::folderIncluded($account, $path, $delimiter)) {
-				dol_syslog('MmimailSync: hors liste blanche '.$path, LOG_DEBUG);
-				continue;
-			}
-			// Dossiers spéciaux : seuls ceux que le compte réclame.
-			$special = self::specialKind($flags, $account, $path);
-			if ($special !== '' && !in_array($special, $account->collectedSpecials(), true)) {
-				dol_syslog('MmimailSync: spécial non collecté ('.$special.') '.$path, LOG_DEBUG);
-				continue;
-			}
+
 			if ($this->syncFolder($protocol, $account, $path, $limitPerFolder) < 0) {
 				$error++;
 			}

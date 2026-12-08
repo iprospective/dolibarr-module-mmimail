@@ -156,3 +156,54 @@ MmimailTestRun::same(array('sent', 'trash'), $c4->collectedSpecials(),
 	'espaces et casse sont tolérés dans la configuration');
 $c4->collect_specials = '';
 MmimailTestRun::same(array(), $c4->collectedSpecials(), 'aucun dossier spécial collecté');
+
+MmimailTestRun::group('Périmètre — un seul juge pour la collecte et la réconciliation');
+
+$c5 = new MmimailAccount($db);
+$c5->hierarchy_delimiter = '/';
+
+// Les cinq raisons d'écarter un dossier, et leur libellé — c'est ce libellé que
+// la réconciliation lit pour décider si elle peut conclure « supprimé ».
+MmimailTestRun::same('noselect', MmimailSync::folderOutOfScope($c5, 'X', array('\\Noselect'), '/'),
+	'un nœud d\'arborescence n\'est pas un dossier');
+MmimailTestRun::same('virtuel', MmimailSync::folderOutOfScope($c5, 'virtual/All', array('\\All'), '/'),
+	'une VUE ne range pas de message : on n\'y relocalise rien');
+MmimailTestRun::same('', MmimailSync::folderOutOfScope($c5, 'Clients/Durand', array(), '/'),
+	'un dossier ordinaire est dans le périmètre');
+
+$c6 = new MmimailAccount($db);
+$c6->hierarchy_delimiter = '/';
+$c6->folders_excluded = 'prive';
+MmimailTestRun::same('exclu', MmimailSync::folderOutOfScope($c6, 'prive/banque', array(), '/'),
+	'une exclusion est héritée par les sous-dossiers');
+
+$c7 = new MmimailAccount($db);
+$c7->hierarchy_delimiter = '/';
+$c7->folders_included = 'Clients';
+MmimailTestRun::same('hors liste blanche', MmimailSync::folderOutOfScope($c7, 'Perso', array(), '/'),
+	'hors liste blanche quand elle est renseignée');
+MmimailTestRun::same('', MmimailSync::folderOutOfScope($c7, 'Clients/Durand', array(), '/'),
+	'mais la branche déclarée passe');
+
+$c8 = new MmimailAccount($db);
+$c8->hierarchy_delimiter = '/';
+$c8->collect_specials = 'sent';
+$r = MmimailSync::folderOutOfScope($c8, 'Trash', array('\\Trash'), '/');
+MmimailTestRun::ok(strpos($r, 'spécial non collecté') === 0,
+	'un dossier spécial non réclamé est écarté : '.$r);
+MmimailTestRun::same('', MmimailSync::folderOutOfScope($c8, 'Sent', array('\\Sent'), '/'),
+	'tandis qu\'Envoyés, lui, est collecté');
+
+MmimailTestRun::group('Périmètre — la réconciliation ne conclut pas « supprimé » à la légère');
+
+// La distinction qui évite de marquer « supprimé serveur » à tort : un dossier
+// qu'on n'a pas fouillé peut contenir le message. Une vue, non.
+$src = file_get_contents(dirname(dirname(dirname(__FILE__))).'/class/mmimailreconcile.class.php');
+MmimailTestRun::ok(strpos($src, 'MmimailSync::folderOutOfScope(') !== false,
+	'la réconciliation emploie le MÊME juge que la collecte');
+$i = strpos($src, 'MmimailSync::folderOutOfScope(');
+$corps = substr($src, $i, 1400);
+MmimailTestRun::ok(strpos($corps, "\$hors !== 'noselect' && \$hors !== 'virtuel'") !== false,
+	'un dossier non fouillé rend la recherche incomplète, un noselect ou une vue non');
+MmimailTestRun::ok(strpos($corps, '$complete = false') !== false,
+	'et l\'incomplétude est bien enregistrée — sinon on marquerait « supprimé » à tort');
