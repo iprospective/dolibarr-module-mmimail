@@ -95,6 +95,36 @@ class MmimailAccount extends CommonObject
 	public $hierarchy_delimiter;
 	/** @var string */
 	public $sync_state = self::STATE_DISABLED;
+
+	/**
+	 * @var int Le module s'autorise-t-il à ÉCRIRE sur cette boîte ? 0 = non
+	 */
+	public $allow_write = 0;
+
+	/**
+	 * @var string Ce qu'on indexe : 'linked' (rattachés seulement) ou 'all'
+	 */
+	public $collect_scope = 'linked';
+
+	/**
+	 * @var string Dossiers formant la liste blanche, séparés par des virgules
+	 */
+	public $folders_included = '';
+
+	/**
+	 * @var string Dossiers spéciaux collectés : sent, trash, drafts, junk
+	 */
+	public $collect_specials = 'sent';
+
+	/**
+	 * @var string Dossier parent sous lequel sont rangés les clients
+	 */
+	public $folder_customers = '';
+
+	/**
+	 * @var string Dossier parent sous lequel sont rangés les fournisseurs
+	 */
+	public $folder_suppliers = '';
 	/** @var string */
 	public $sync_disabled_reason;
 	/** @var int|string */
@@ -135,7 +165,9 @@ class MmimailAccount extends CommonObject
 		return array('label', 'email', 'imap_host', 'imap_port', 'imap_encryption', 'imap_login',
 			'smtp_host', 'smtp_port', 'smtp_encryption', 'smtp_login', 'from_name', 'fk_user_owner',
 			'folders_excluded', 'folder_sent', 'folder_drafts', 'folder_trash', 'folder_junk',
-			'hierarchy_delimiter', 'sync_state', 'sync_disabled_reason', 'note_private');
+			'hierarchy_delimiter', 'sync_state', 'sync_disabled_reason', 'note_private',
+			'allow_write', 'collect_scope', 'folders_included', 'collect_specials',
+			'folder_customers', 'folder_suppliers');
 	}
 
 	/**
@@ -459,6 +491,43 @@ class MmimailAccount extends CommonObject
 		}
 
 		return false;
+	}
+
+	/**
+	 * Le module peut-il écrire sur cette boîte ?
+	 *
+	 * Tout ce qui MODIFIE la boîte — poser un drapeau, déplacer un message,
+	 * déposer un envoi — doit passer par ici d'abord. La valeur par défaut est
+	 * NON : un compte fraîchement configuré est en lecture seule, et on l'ouvre
+	 * quand on a vu le module à l'œuvre.
+	 *
+	 * Ce n'est pas une précaution de principe. Brancher un module neuf sur sa
+	 * propre messagerie et découvrir que des messages ont bougé est exactement
+	 * ce qu'il faut rendre impossible.
+	 *
+	 * @return bool Vrai si l'écriture est autorisée sur cette boîte
+	 */
+	public function allowsWrite()
+	{
+		return !empty($this->allow_write);
+	}
+
+	/**
+	 * Les dossiers spéciaux que ce compte collecte.
+	 *
+	 * @return array Noms courts : sent, trash, drafts, junk
+	 */
+	public function collectedSpecials()
+	{
+		$out = array();
+		foreach (explode(',', (string) $this->collect_specials) as $s) {
+			$s = strtolower(trim($s));
+			if ($s !== '') {
+				$out[] = $s;
+			}
+		}
+
+		return $out;
 	}
 
 	/**
