@@ -123,8 +123,15 @@ function mmimailWebmailQueryString()
 			$query[] = urlencode($k).'='.urlencode((string) $v);
 		}
 	}
+	if (empty($query)) {
+		return '';
+	}
 
-	return implode('&', $query);
+	// Le « & » initial est la CONVENTION de print_barre_liste : le cœur colle
+	// ses propres paramètres derrière sans séparateur. Sans lui, l'URL de la
+	// page suivante devenait « ?page=1limit=40 » — « page » valait
+	// « 1limit=40 », et la pagination ne bougeait plus.
+	return '&'.implode('&', $query);
 }
 
 // ─────────────── actions sur un message : drapeaux, déplacer ────────────────

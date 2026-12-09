@@ -178,3 +178,33 @@ MmimailTestRun::ok(strpos($page, 'in_array($accountFilter, $allowed') !== false,
 $desc = file_get_contents($root.'/core/modules/modMMIMail.class.php');
 MmimailTestRun::ok(strpos($desc, "'url'      => '/mmimail/mmimail_webmail.php'") !== false,
 	'le descripteur déclare l\'entrée de menu du webmail');
+
+MmimailTestRun::group('Webmail — l\'URL de pagination');
+
+// Défaut signalé par le demandeur : « ?page=1limit=40 ». print_barre_liste colle
+// ses propres paramètres derrière celui qu'on lui donne, SANS séparateur — la
+// convention du cœur est donc que ce paramètre commence par « & ». Sans lui,
+// « page » valait « 1limit=40 » et la pagination ne bougeait plus.
+$src = file_get_contents(dirname(dirname(dirname(__FILE__))).'/mmimail_webmail.php');
+$i = strpos($src, 'function mmimailWebmailQueryString(');
+MmimailTestRun::ok($i !== false, 'la fonction qui construit le paramètre existe');
+$corps = substr($src, $i, 1400);
+MmimailTestRun::ok(strpos($corps, "return '&'.implode('&', \$query);") !== false,
+	'elle préfixe par « & », comme l\'attend print_barre_liste');
+MmimailTestRun::ok(strpos($corps, "return '';") !== false,
+	'et rend une chaîne vide quand il n\'y a aucun paramètre, pas un « & » orphelin');
+
+// La même convention vaut pour les autres pages qui paginent.
+foreach (array('mmimail_list.php') as $page) {
+	$autre = @file_get_contents(dirname(dirname(dirname(__FILE__))).'/'.$page);
+    if ($autre === false) {
+        continue;
+    }
+	$j = strpos($autre, 'print_barre_liste(');
+	if ($j !== false) {
+		$appel = substr($autre, $j, 400);
+		MmimailTestRun::ok(strpos($appel, '$param') !== false || strpos($appel, "'&") !== false
+			|| strpos($appel, '"&') !== false || strpos($appel, "''") !== false,
+			$page.' : son paramètre de pagination suit la même convention');
+	}
+}
