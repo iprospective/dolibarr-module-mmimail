@@ -152,3 +152,15 @@ MMIMailFolderJunk=Indésirables
 MMIMailCollected=collecté
 MMIMailNotCollected=non collecté
 MMIMailSpecialFoldersNone=Aucun dossier spécial détecté. Utiliser « Tester la connexion » pour les faire reconnaître.
+# RM4098 — domaines déclarés par tiers
+MMIMailDomainsTitle=Domaines de ce tiers
+MMIMailDomainsHelp=Une entreprise peut avoir plusieurs domaines — calyclay.com et calyclay.shop sont la même société. Les déclarer ici permet de rattacher ses emails à cette fiche, et d'indexer ses messages même quand l'adresse exacte n'est pas encore enregistrée comme contact.
+MMIMailDomainsNone=Aucun domaine déclaré. Le rattachement se fera par les adresses email des contacts.
+MMIMailDomainPlaceholder=exemple.fr
+MMIMailDomainWithSub=sous-domaines inclus
+MMIMailDomainExactOnly=domaine exact seulement
+MMIMailDomainCollect=indexer ses emails
+MMIMailDomainCollected=indexé
+MMIMailDomainLinkOnly=rattachement seul
+MMIMailDomainAdded=Domaine déclaré. Il sera pris en compte à la prochaine collecte.
+MMIMailDomainRemoved=Domaine retiré. Les rattachements déjà posés sont conservés.

@@ -313,8 +313,27 @@ class MmimailSync
 		$sql .= " AND l.element_type IN ('societe', 'socpeople')";
 		$resql = $db->query($sql);
 		$n = ($resql && ($o = $db->fetch_object($resql))) ? (int) $o->n : 0;
+		if ($n > 0) {
+			return true;
+		}
 
-		return $n > 0;
+		// Aucune adresse connue, mais un DOMAINE peut être déclaré (RM4098).
+		// C'est ce qui permet d'indexer les échanges avec une entreprise dont
+		// on n'a pas encore saisi le contact : « calyclay.shop » suffit, sans
+		// que chaque adresse de l'entreprise soit dans une fiche.
+		dol_include_once('/mmimail/class/mmimaildomain.class.php');
+		$dom = new MmimailDomain($db);
+		$declares = $dom->all();
+		if (empty($declares)) {
+			return false;
+		}
+		foreach (array_keys($propres) as $email) {
+			if (MmimailDomain::resolve($email, $declares, true) > 0) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
