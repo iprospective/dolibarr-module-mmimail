@@ -390,6 +390,50 @@ class MmimailMatcher
 	}
 
 	/**
+	 * Rattache les adresses dont le DOMAINE est déclaré pour un tiers.
+	 *
+	 * Séparé de `matchByDomain()`, qui devine un domaine depuis l'adresse d'une
+	 * fiche et n'accepte que les domaines appartenant à un seul tiers. Ici rien
+	 * n'est devin : la déclaration est explicite, et une entreprise peut en
+	 * avoir plusieurs.
+	 *
+	 * @param  int $limit Nombre maximal d'adresses traitées, 0 = sans limite
+	 * @return int        Nombre de rattachements posés
+	 */
+	public function matchByDeclaredDomains($limit = 0)
+	{
+		dol_include_once('/mmimail/class/mmimaildomain.class.php');
+		$dom = new MmimailDomain($this->db);
+		$declares = $dom->all();
+		if (empty($declares)) {
+			return 0;
+		}
+
+		// Seules les adresses SANS rattachement : on ne défait pas un lien
+		// existant, qui peut avoir été posé à la main.
+		$sql = "SELECT a.rowid, a.email FROM ".MAIN_DB_PREFIX."mmimail_address a";
+		$sql .= " WHERE a.email LIKE '%@%'";
+		$sql .= " AND NOT EXISTS (SELECT 1 FROM ".MAIN_DB_PREFIX."mmimail_address_link l";
+		$sql .= " WHERE l.fk_address = a.rowid AND l.element_type IN ('societe', 'socpeople'))";
+		if ((int) $limit > 0) {
+			$sql .= $this->db->plimit((int) $limit, 0);
+		}
+		$resql = $this->db->query($sql);
+		$poses = 0;
+		while ($resql && ($o = $this->db->fetch_object($resql))) {
+			$fk_soc = MmimailDomain::resolve((string) $o->email, $declares, false);
+			if ($fk_soc > 0 && $this->addAddressLink((int) $o->rowid, 'societe', $fk_soc, 'domaine') > 0) {
+				$poses++;
+			}
+		}
+		if ($poses > 0) {
+			dol_syslog('MmimailMatcher::matchByDeclaredDomains '.$poses.' rattachement(s)', LOG_DEBUG);
+		}
+
+		return $poses;
+	}
+
+	/**
 	 * Rattachement par DOMAINE : une adresse inconnue chez un domaine qui
 	 * n'appartient qu'à un seul tiers désigne très probablement ce tiers.
 	 *
@@ -405,6 +449,11 @@ class MmimailMatcher
 	 */
 	public function matchByDomain($limit = 0)
 	{
+		// D'abord les domaines DÉCLARÉS (RM4098) : ils sont explicites, donc
+		// plus sûrs que ce qu'on devine depuis l'adresse d'une fiche. Et ils
+		// couvrent le cas qu'on ne savait pas traiter — plusieurs domaines pour
+		// une même entreprise.
+		$this->matchByDeclaredDomains($limit);
 		$publicList = array();
 		foreach (self::$public_domains as $one) {
 			$publicList[] = "'".$this->db->escape($one)."'";
