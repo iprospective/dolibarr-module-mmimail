@@ -227,6 +227,23 @@ class modMMIMail extends DolibarrModules
 			'target'   => '',
 			'user'     => 2,
 		);
+		// La vue live (RM4099) : la boîte telle qu'elle est, pas telle qu'on
+		// l'a indexée. C'est depuis là qu'on découvre les correspondants
+		// inconnus et qu'on déclare leur domaine.
+		$this->menu[$r++] = array(
+			'fk_menu'  => 'fk_mainmenu=mmimail',
+			'type'     => 'left',
+			'titre'    => 'MMIMailLiveTitle',
+			'mainmenu' => 'mmimail',
+			'leftmenu' => 'mmimail_live',
+			'url'      => '/mmimail/mmimail_live.php',
+			'langs'    => 'mmimail@mmimail',
+			'position' => 1000 + $r,
+			'enabled'  => '$conf->mmimail->enabled',
+			'perms'    => '$user->rights->mmimail->message->read',
+			'target'   => '',
+			'user'     => 2,
+		);
 		$this->menu[$r++] = array(
 			'fk_menu'  => 'fk_mainmenu=mmimail',
 			'type'     => 'left',
