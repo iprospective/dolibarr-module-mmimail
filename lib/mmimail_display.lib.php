@@ -81,6 +81,56 @@ function mmimailListSql($db, User $user, $filters = array())
 }
 
 /**
+ * Des liens cliquables à partir de couples (type, identifiant).
+ *
+ * La vue live (RM4099) connaît les rattachements d'une adresse sans passer par
+ * un message : elle a donc des couples en main, pas un `fk_message`. Plutôt que
+ * de dupliquer la fabrication des liens, on la partage.
+ *
+ * @param  DoliDB $db     Base
+ * @param  array  $pairs  Couples ['element_type' =>, 'fk_element' =>]
+ * @param  int    $max    Nombre maximal de liens affichés
+ * @return string         Code HTML
+ */
+function mmimailLinksFromPairs($db, $pairs, $max = 4)
+{
+	dol_include_once('/mmimail/class/mmiexchanges.class.php');
+	$types = MmiExchanges::objectTypes();
+	$vus = array();
+	$out = array();
+	foreach ((array) $pairs as $p) {
+		$type = isset($p['element_type']) ? (string) $p['element_type'] : '';
+		$id = isset($p['fk_element']) ? (int) $p['fk_element'] : 0;
+		if ($type === '' || $id <= 0 || !isset($types[$type])) {
+			continue;
+		}
+		$cle = $type.':'.$id;
+		if (isset($vus[$cle])) {
+			continue;
+		}
+		$vus[$cle] = true;
+		if (count($out) >= (int) $max) {
+			$out[] = '…';
+			break;
+		}
+		$def = $types[$type];
+		if (empty($def['file']) || empty($def['class'])) {
+			continue;
+		}
+		dol_include_once($def['file']);
+		if (!class_exists($def['class'])) {
+			continue;
+		}
+		$objet = new $def['class']($db);
+		if ($objet->fetch($id) > 0) {
+			$out[] = $objet->getNomUrl(1);
+		}
+	}
+
+	return implode(' ', $out);
+}
+
+/**
  * Les destinataires d'un message, par nature.
  *
  * Extrait de la fiche de consultation pour que le webmail n'en fasse pas une
