@@ -244,6 +244,22 @@ class modMMIMail extends DolibarrModules
 			'target'   => '',
 			'user'     => 2,
 		);
+		// L'archivage annuel (RM3338) : droit dédié « archive.run », pas la
+		// lecture — l'opération réorganise une messagerie.
+		$this->menu[$r++] = array(
+			'fk_menu'  => 'fk_mainmenu=mmimail',
+			'type'     => 'left',
+			'titre'    => 'MMIMailArchiveTitle',
+			'mainmenu' => 'mmimail',
+			'leftmenu' => 'mmimail_archive',
+			'url'      => '/mmimail/mmimail_archive.php',
+			'langs'    => 'mmimail@mmimail',
+			'position' => 1000 + $r,
+			'enabled'  => '$conf->mmimail->enabled',
+			'perms'    => '$user->rights->mmimail->archive->run',
+			'target'   => '',
+			'user'     => 2,
+		);
 		$this->menu[$r++] = array(
 			'fk_menu'  => 'fk_mainmenu=mmimail',
 			'type'     => 'left',
