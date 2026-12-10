@@ -201,3 +201,13 @@ MMIMailArchiveStats=%s dossier(s) créé(s), %s erreur(s).
 MMIMailArchiveNext=Lancer une collecte pour que l'index retrouve les messages dans leur nouveau dossier.
 MMIMailArchiveNothing=Rien à archiver pour l'année %s.
 MMIMailArchiveReadOnly=Cette boîte est en lecture seule : l'archivage peut être examiné mais pas exécuté. Autoriser l'écriture sur la fiche du compte pour pouvoir déplacer les messages.
+# RM3336 — carnet et agenda
+MMIMailAgendaActions=Agenda et carnet
+MMIMailCreateEvent=Créer un rendez-vous
+MMIMailCreateContact=Créer le contact
+MMIMailContactGuessed=tiers déduit du domaine déclaré
+MMIMailContactCreated=Contact n° %s créé. Les messages de cette adresse seront rattachés à la prochaine collecte.
+MMIMailEventCreated=Rendez-vous n° %s créé. Il pointe cet email, sans en recopier le contenu.
+MMIMailEventDuration=Durée en minutes
+MMIMailUpcomingTitle=Prochains rendez-vous de ce client
+MMIMailMinutes=min

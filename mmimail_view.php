@@ -10,6 +10,10 @@
  *          demande, pièces jointes et rattachements (RM3332).
  */
 
+// Créer un contact ou un événement depuis cette page écrit dans Dolibarr :
+// le jeton est donc exigé pour toute requête portant un « action ».
+define('CSRFCHECK_WITH_TOKEN', 1);
+
 require_once dirname(__FILE__).'/main_load.inc.php';
 dol_include_once('/mmimail/lib/mmimail.lib.php');
 dol_include_once('/mmimail/lib/mmimail_display.lib.php');
@@ -49,6 +53,41 @@ if (!$message) {
 
 $location = $acl->readableLocation($user, $id);
 
+// ───────── Carnet et agenda depuis le message (RM3336) ──────────────────────
+$rm3336Message = '';
+$rm3336Erreur = false;
+$rm3336Action = GETPOST('action', 'aZ09');
+if (in_array($rm3336Action, array('createcontact', 'createevent'), true) && $id > 0) {
+	// Le jeton est vérifié par le cœur, via CSRFCHECK_WITH_TOKEN défini en tête
+	// de page : il n'y a pas de fonction à appeler soi-même. J'ai inventé
+	// « verifCsrfTokenSafe() » ici, comme « verifCsrfToken() » en RM4056 — deux
+	// fois le même réflexe pour un mécanisme qui est déclaratif.
+	if ($rm3336Action === 'createcontact') {
+		dol_include_once('/mmimail/class/mmimaildirectory.class.php');
+		$carnet = new MmimailDirectory($db);
+		$res = $carnet->createContact($user, GETPOST('email', 'alphanohtml'),
+			GETPOST('libelle', 'alphanohtml'), GETPOSTINT('fk_soc'));
+		if ($res > 0) {
+			$rm3336Message = $langs->trans('MMIMailContactCreated', $res);
+		} else {
+			$rm3336Message = $carnet->error;
+			$rm3336Erreur = true;
+		}
+	} else {
+		dol_include_once('/mmimail/class/mmimailcalendar.class.php');
+		$cal = new MmimailCalendar($db);
+		$quand = dol_mktime(GETPOSTINT('hour'), GETPOSTINT('min'), 0,
+			GETPOSTINT('month'), GETPOSTINT('day'), GETPOSTINT('year'));
+		$res = $cal->createEvent($user, $id, $quand ?: 0, GETPOSTINT('duree') ?: 60);
+		if ($res > 0) {
+			$rm3336Message = $langs->trans('MMIMailEventCreated', $res);
+		} else {
+			$rm3336Message = $cal->error;
+			$rm3336Erreur = true;
+		}
+	}
+}
+
 llxHeader('', $langs->trans("MMIMailMessages"), '');
 
 print load_fiche_titre(dol_escape_htmltag((string) ($message->subject !== '' ? $message->subject : $langs->trans("MMIMailNoSubject"))),
@@ -78,6 +117,73 @@ foreach (array('to' => 'MMIMailTo', 'cc' => 'CC', 'bcc' => 'BCC') as $kind => $l
 print '</table>';
 print '</div><div class="fichehalfright">';
 print '<table class="border centpercent">';
+// ───────── Carnet et agenda depuis ce message (RM3336) ──────────────────────
+if ($rm3336Message !== '') {
+	print '<tr><td colspan="2"><div class="'.($rm3336Erreur ? 'error' : 'info').'">'
+		.dol_escape_htmltag($rm3336Message).'</div></td></tr>';
+}
+
+dol_include_once('/mmimail/class/mmimailcalendar.class.php');
+dol_include_once('/mmimail/class/mmimaildirectory.class.php');
+$rm3336Form = new Form($db);
+$rm3336Cal = new MmimailCalendar($db);
+$rm3336Parties = $rm3336Cal->partiesOf((int) $id);
+$rm3336Sender = isset($message->sender_email) ? (string) $message->sender_email : '';
+
+print '<tr><td class="titlefield">'.$langs->trans('MMIMailAgendaActions').'</td><td>';
+
+// Créer un événement : seule la date se choisit, le reste est déduit du
+// message — c'est l'intérêt de partir de l'email plutôt que de l'agenda.
+print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'">';
+print '<input type="hidden" name="token" value="'.newToken().'">';
+print '<input type="hidden" name="action" value="createevent">';
+print '<input type="hidden" name="id" value="'.((int) $id).'">';
+print $rm3336Form->selectDate('', '', 1, 1, 0, '', 1, 0);
+print ' <input type="text" name="duree" size="3" value="60"> '.$langs->trans('MMIMailMinutes');
+print ' <input type="submit" class="button small" value="'.$langs->trans('MMIMailCreateEvent').'">';
+print '</form>';
+
+// Créer un contact, seulement si l'expéditeur n'est rattaché à rien : proposer
+// de créer ce qui existe déjà est le meilleur moyen de fabriquer des doublons.
+if (empty($rm3336Parties['fk_contact']) && $rm3336Sender !== '') {
+	$rm3336Carnet = new MmimailDirectory($db);
+	$rm3336Devine = $rm3336Carnet->guessThirdparty($rm3336Sender);
+	print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'">';
+	print '<input type="hidden" name="token" value="'.newToken().'">';
+	print '<input type="hidden" name="action" value="createcontact">';
+	print '<input type="hidden" name="id" value="'.((int) $id).'">';
+	print '<input type="hidden" name="email" value="'.dol_escape_htmltag($rm3336Sender).'">';
+	print '<input type="hidden" name="libelle" value="'
+		.dol_escape_htmltag(isset($message->sender_name) ? (string) $message->sender_name : '').'">';
+	if ($rm3336Devine > 0) {
+		// Le domaine déclaré (RM4098) donne le tiers : pas de liste de plusieurs
+		// centaines à parcourir pour créer un contact.
+		print '<input type="hidden" name="fk_soc" value="'.((int) $rm3336Devine).'">';
+		print '<span class="opacitymedium small">'.$langs->trans('MMIMailContactGuessed').'</span> ';
+	} else {
+		print $rm3336Form->select_company('', 'fk_soc', '', '1', 0, 0, array(), 0, 'minwidth150');
+		print ' ';
+	}
+	print '<input type="submit" class="button small" value="'
+		.$langs->trans('MMIMailCreateContact').'">';
+	print '</form>';
+}
+print '</td></tr>';
+
+// Les prochains rendez-vous du client, à côté de ce qu'il écrit.
+if (!empty($rm3336Parties['fk_soc'])) {
+	$rm3336Rdv = $rm3336Cal->upcoming((int) $rm3336Parties['fk_soc'], 5);
+	if (!empty($rm3336Rdv)) {
+		print '<tr><td>'.$langs->trans('MMIMailUpcomingTitle').'</td><td>';
+		foreach ($rm3336Rdv as $rdv) {
+			print dol_print_date($db->jdate($rdv->datep), 'dayhour').' — ';
+			print '<a href="'.dol_buildpath('/comm/action/card.php', 1).'?id='.((int) $rdv->id).'">';
+			print dol_escape_htmltag((string) $rdv->label).'</a><br>';
+		}
+		print '</td></tr>';
+	}
+}
+
 $documentLinks = mmimailLinksToHtml($db, $id, 10, 'documents');
 print '<tr><td class="titlefield">'.$langs->trans("MMIMailLinkedDocuments").'</td><td>';
 print ($documentLinks !== '' ? $documentLinks : '<span class="opacitymedium">'.$langs->trans("MMIMailNoLinkedDocument").'</span>');
