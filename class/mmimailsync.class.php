@@ -34,7 +34,13 @@ class MmimailSync
 	/** @var string Compte-rendu de la dernière passe */
 	public $output = '';
 	/** @var array Compteurs de la dernière passe */
-	public $stats = array('folders' => 0, 'fetched' => 0, 'stored' => 0, 'skipped' => 0, 'errors' => 0);
+	public $stats = array('folders' => 0, 'fetched' => 0, 'stored' => 0, 'skipped' => 0, 'errors' => 0,
+		'linked' => 0, 'link_errors' => 0);
+
+	/**
+	 * @var int[] Messages enregistrés dont les rattachements restent à poser (RM4199)
+	 */
+	private $pendingLinks = array();
 	/** @var int Pause entre deux lots, en microsecondes (ménage le serveur) */
 	public $sleep_between_batches = 0;
 	/** @var bool Mode simulation : lit tout, n'écrit rien en base */
@@ -72,9 +78,12 @@ class MmimailSync
 				$error++;
 			}
 		}
-		$this->output = sprintf('%d compte(s), %d dossier(s), %d message(s) lu(s), %d enregistré(s), %d ignoré(s), %d erreur(s)',
+		$this->output = sprintf('%d compte(s), %d dossier(s), %d message(s) lu(s), %d enregistré(s), %d ignoré(s), %d erreur(s), %d rattachement(s)',
 			count($accounts), $this->stats['folders'], $this->stats['fetched'], $this->stats['stored'],
-			$this->stats['skipped'], $this->stats['errors']);
+			$this->stats['skipped'], $this->stats['errors'], $this->stats['linked']);
+		if ($this->stats['link_errors'] > 0) {
+			$this->output .= sprintf(' — %d lot(s) non rattaché(s), voir le journal', $this->stats['link_errors']);
+		}
 
 		return $error ? -1 : 0;
 	}
@@ -551,6 +560,7 @@ class MmimailSync
 				$this->error = $e->getMessage();
 				$this->stats['errors']++;
 				$this->saveFolderState($account->id, $folder, $uidvalidity, $maxUidSeen, $exists, $this->error);
+				$this->linkPending();
 				return -1;
 			}
 			if (!is_array($items)) {
@@ -578,6 +588,7 @@ class MmimailSync
 			// L'avancement est enregistré à CHAQUE lot : une interruption ne
 			// coûte qu'un lot, jamais tout le dossier.
 			$this->saveFolderState($account->id, $folder, $uidvalidity, $maxUidSeen, $exists, '');
+			$this->linkPending();
 
 			if ($this->sleep_between_batches > 0) {
 				usleep($this->sleep_between_batches);
@@ -764,8 +775,41 @@ class MmimailSync
 			return -1;
 		}
 		$this->stats['stored']++;
+		$this->pendingLinks[] = (int) $res;
 
 		return 1;
+	}
+
+	/**
+	 * Pose les rattachements des messages enregistrés depuis le dernier appel.
+	 *
+	 * Appelé à chaque lot : une interruption ne coûte que les liens du lot en
+	 * cours, jamais ceux des lots déjà écrits. Un échec de rattachement
+	 * n'interrompt pas la collecte — le message est indexé, il sera rattaché au
+	 * prochain passage ou par le rattrapage —, mais il est compté et journalisé.
+	 *
+	 * @return int Nombre de rattachements posés, ou -1 si erreur
+	 */
+	public function linkPending()
+	{
+		$ids = $this->pendingLinks;
+		$this->pendingLinks = array();
+		if ($this->dry_run || empty($ids)) {
+			return 0;
+		}
+
+		dol_include_once('/mmimail/class/mmimailmatcher.class.php');
+		$matcher = new MmimailMatcher($this->db);
+		$n = $matcher->linkMessages($ids);
+		if ($n < 0) {
+			$this->stats['link_errors']++;
+			dol_syslog('MmimailSync::linkPending '.$matcher->error, LOG_WARNING);
+
+			return -1;
+		}
+		$this->stats['linked'] += $n;
+
+		return $n;
 	}
 
 	/**
