@@ -125,6 +125,23 @@ if ($action === 'test' && $accountId > 0) {
 	header('Location: '.$self);
 	exit;
 }
+if ($action === 'confirm_tables' && $confirm === 'yes') {
+	$module = new modMMIMail($db);
+	$before = $module->missingTables();
+	if ($module->loadTables() < 0) {
+		setEventMessages($langs->trans('MMIMailMaintTablesFailed', $module->error), null, 'errors');
+	} else {
+		$after = $module->missingTables();
+		$created = array_diff($before, $after);
+		if (empty($after)) {
+			setEventMessages($langs->trans('MMIMailMaintTablesDone', count($created)), array_values($created), 'mesgs');
+		} else {
+			setEventMessages($langs->trans('MMIMailMaintTablesStillMissing'), array_values($after), 'errors');
+		}
+	}
+	header('Location: '.$self);
+	exit;
+}
 if ($action === 'confirm_descriptor' && $confirm === 'yes' && !empty($conf->global->MAIN_MODULE_MMIMAIL)) {
 	$applied = mmimailDescriptorApply($db, new modMMIMail($db), (int) $conf->entity);
 	if ($applied['errors'] || !empty($applied['after']['drift'])) {
@@ -144,6 +161,7 @@ $form = new Form($db);
 $counters = $maintenance->counters();
 $jobs = $maintenance->jobs();
 $descriptor = mmimailDescriptorDiff($db, new modMMIMail($db), (int) $conf->entity);
+$missingTables = (new modMMIMail($db))->missingTables();
 
 llxHeader('', $langs->trans('MMIMailMaintenance'), '');
 print load_fiche_titre($langs->trans('MMIMailSetup'), '', 'title_setup');
@@ -161,6 +179,10 @@ if ($action === 'linkdomains') {
 if ($action === 'unlock' && $jobId > 0) {
 	print $form->formconfirm($self.'?jobid='.$jobId, $langs->trans('MMIMailMaintUnlock'),
 		$langs->trans('MMIMailMaintUnlockQuestion'), 'confirm_unlock', '', 'yes', 1);
+}
+if ($action === 'tables') {
+	print $form->formconfirm($self, $langs->trans('MMIMailMaintTables'),
+		$langs->trans('MMIMailMaintTablesQuestion', implode(', ', $missingTables)), 'confirm_tables', '', 'yes', 1);
 }
 if ($action === 'descriptor') {
 	print $form->formconfirm($self, $langs->trans('MMIMailMaintDescriptor'),
@@ -260,6 +282,17 @@ foreach ((array) $accounts as $account) {
 	print '</form></td></tr>';
 }
 print '</table>';
+
+// ── Tables ─────────────────────────────────────────────────────────────────
+
+print load_fiche_titre($langs->trans('MMIMailMaintTables'), '', '');
+if (empty($missingTables)) {
+	print '<p>'.img_picto('', 'tick').' '.$langs->trans('MMIMailMaintTablesOk').'</p>';
+} else {
+	print info_admin($langs->trans('MMIMailMaintTablesMissing', implode(', ', $missingTables)), 0, 0, 'warning');
+	print '<div class="tabsAction"><a class="butAction" href="'.$self.'?action=tables&token='.newToken().'">'
+		.$langs->trans('MMIMailMaintTablesApply').'</a></div>';
+}
 
 // ── Descripteur ────────────────────────────────────────────────────────────
 

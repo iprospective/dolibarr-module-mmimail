@@ -297,6 +297,47 @@ class modMMIMail extends DolibarrModules
 	}
 
 	/**
+	 * Crée les tables et index manquants, sans désactiver le module (RM3337).
+	 *
+	 * `_load_tables()` n'est appelé qu'à l'activation. Pour une instance déjà
+	 * active, ajouter une table demandait de désactiver puis réactiver le module —
+	 * ce qui RETIRE les droits accordés aux utilisateurs. Les fichiers sont
+	 * idempotents (CREATE TABLE ignoré s'il existe, ADD COLUMN IF NOT EXISTS) :
+	 * les rejouer ne touche à rien de ce qui est déjà en place.
+	 *
+	 * @return int 1 si OK, -1 si erreur
+	 */
+	public function loadTables()
+	{
+		return $this->_load_tables('/mmimail/sql/') < 0 ? -1 : 1;
+	}
+
+	/**
+	 * Tables du module attendues mais absentes de la base.
+	 *
+	 * @return string[] Noms sans préfixe
+	 */
+	public function missingTables()
+	{
+		$missing = array();
+		foreach ((array) glob(dirname(__FILE__).'/../../sql/llx_*.sql') as $file) {
+			$base = basename($file, '.sql');
+			// Les fichiers d'index et de migration ne créent pas de table.
+			if (preg_match('/(\.key|_v\d+)$/', $base)) {
+				continue;
+			}
+			$table = preg_replace('/^llx_/', '', $base);
+			$res = $this->db->query("SHOW TABLES LIKE '".$this->db->escape(MAIN_DB_PREFIX.$table)."'");
+			if (!$res || !$this->db->fetch_row($res)) {
+				$missing[] = $table;
+			}
+		}
+		sort($missing);
+
+		return $missing;
+	}
+
+	/**
 	 * Désactivation du module. Les tables sont CONSERVÉES : l'index représente
 	 * un travail de collecte long, et aucune donnée IMAP n'a été modifiée.
 	 *

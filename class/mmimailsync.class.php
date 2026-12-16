@@ -35,7 +35,12 @@ class MmimailSync
 	public $output = '';
 	/** @var array Compteurs de la dernière passe */
 	public $stats = array('folders' => 0, 'fetched' => 0, 'stored' => 0, 'skipped' => 0, 'errors' => 0,
-		'linked' => 0, 'link_errors' => 0);
+		'linked' => 0, 'link_errors' => 0, 'excluded' => 0, 'ruled' => 0);
+
+	/**
+	 * @var MmimailRuleEngine|null Règles de tri (RM3337), chargées à la première utilisation
+	 */
+	private $ruleEngine = null;
 
 	/**
 	 * @var int[] Messages enregistrés dont les rattachements restent à poser (RM4199)
@@ -78,9 +83,10 @@ class MmimailSync
 				$error++;
 			}
 		}
-		$this->output = sprintf('%d compte(s), %d dossier(s), %d message(s) lu(s), %d enregistré(s), %d ignoré(s), %d erreur(s), %d rattachement(s)',
+		$this->output = sprintf('%d compte(s), %d dossier(s), %d message(s) lu(s), %d enregistré(s), %d ignoré(s), %d erreur(s), %d rattachement(s), %d exclu(s) par règle, %d action(s) de règle',
 			count($accounts), $this->stats['folders'], $this->stats['fetched'], $this->stats['stored'],
-			$this->stats['skipped'], $this->stats['errors'], $this->stats['linked']);
+			$this->stats['skipped'], $this->stats['errors'], $this->stats['linked'],
+			$this->stats['excluded'], $this->stats['ruled']);
 		if ($this->stats['link_errors'] > 0) {
 			$this->output .= sprintf(' — %d lot(s) non rattaché(s), voir le journal', $this->stats['link_errors']);
 		}
@@ -560,7 +566,7 @@ class MmimailSync
 				$this->error = $e->getMessage();
 				$this->stats['errors']++;
 				$this->saveFolderState($account->id, $folder, $uidvalidity, $maxUidSeen, $exists, $this->error);
-				$this->linkPending();
+				$this->linkPending($account);
 				return -1;
 			}
 			if (!is_array($items)) {
@@ -588,7 +594,7 @@ class MmimailSync
 			// L'avancement est enregistré à CHAQUE lot : une interruption ne
 			// coûte qu'un lot, jamais tout le dossier.
 			$this->saveFolderState($account->id, $folder, $uidvalidity, $maxUidSeen, $exists, '');
-			$this->linkPending();
+			$this->linkPending($account);
 
 			if ($this->sleep_between_batches > 0) {
 				usleep($this->sleep_between_batches);
@@ -761,6 +767,14 @@ class MmimailSync
 			return 0;
 		}
 
+		// Règles de tri (RM3337) : « exclure » se décide AVANT d'écrire, sinon on
+		// indexerait pour supprimer aussitôt.
+		if ($this->ruleEngine()->exclusionFor($account, $folder, $data) !== null) {
+			$this->stats['excluded']++;
+
+			return 0;
+		}
+
 		$message = new MmimailMessage($this->db);
 		$res = $message->store($data, array(
 			'fk_account'  => $account->id,
@@ -790,7 +804,7 @@ class MmimailSync
 	 *
 	 * @return int Nombre de rattachements posés, ou -1 si erreur
 	 */
-	public function linkPending()
+	public function linkPending($account = null)
 	{
 		$ids = $this->pendingLinks;
 		$this->pendingLinks = array();
@@ -804,12 +818,33 @@ class MmimailSync
 		if ($n < 0) {
 			$this->stats['link_errors']++;
 			dol_syslog('MmimailSync::linkPending '.$matcher->error, LOG_WARNING);
-
-			return -1;
+		} else {
+			$this->stats['linked'] += $n;
 		}
-		$this->stats['linked'] += $n;
 
-		return $n;
+		// Règles de tri (RM3337), APRÈS le rattachement : la condition « tiers
+		// rattaché » en dépend, et les actions ont besoin de l'emplacement. Elles
+		// s'appliquent même si le rattachement a échoué : sauter les règles d'un
+		// lot en silence serait pire qu'une condition « tiers » mal évaluée.
+		if ($account !== null) {
+			$this->stats['ruled'] += $this->ruleEngine()->applyToMessages($account, $ids);
+		}
+
+		return $n < 0 ? -1 : $n;
+	}
+
+	/**
+	 * @return MmimailRuleEngine
+	 */
+	private function ruleEngine()
+	{
+		if ($this->ruleEngine === null) {
+			dol_include_once('/mmimail/class/mmimailruleengine.class.php');
+			$this->ruleEngine = new MmimailRuleEngine($this->db);
+			$this->ruleEngine->dry_run = (bool) $this->dry_run;
+		}
+
+		return $this->ruleEngine;
 	}
 
 	/**
