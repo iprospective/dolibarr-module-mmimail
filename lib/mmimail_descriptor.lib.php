@@ -340,3 +340,37 @@ function mmimailDescriptorPrint($diff, $title = 'Descripteur')
 		print "  ✓ base conforme au descripteur\n";
 	}
 }
+
+/**
+ * Réécrit en base les onglets, hooks et menus du descripteur, puis relit.
+ *
+ * Partagé par `scripts/mmimail_refresh_descriptor.php` et la page de
+ * maintenance (RM4214). Les droits attribués ne sont pas touchés : on ne
+ * réécrit que ce que le descripteur déclare, pas ce que l'administrateur a
+ * accordé.
+ *
+ * La relecture est faite en base, pas dans $conf : les constantes y sont mises
+ * en cache pour la durée du processus, et une écriture acceptée n'est pas une
+ * écriture appliquée.
+ *
+ * @param  DoliDB     $db     Base
+ * @param  modMMIMail $module Descripteur
+ * @param  int        $entity Entité
+ * @return array              errors (int), error (string), after (diff relu)
+ */
+function mmimailDescriptorApply($db, $module, $entity = 1)
+{
+	$err = 0;
+	$err += (int) $module->delete_tabs();
+	$err += (int) $module->insert_tabs();
+	$err += (int) $module->delete_module_parts();
+	$err += (int) $module->insert_module_parts();
+	$err += (int) $module->delete_menus();
+	$err += (int) $module->insert_menus();
+
+	return array(
+		'errors' => $err,
+		'error'  => (string) $module->error,
+		'after'  => mmimailDescriptorDiff($db, $module, (int) $entity),
+	);
+}

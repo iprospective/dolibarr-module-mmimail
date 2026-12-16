@@ -28,6 +28,12 @@ function mmimailAdminPrepareHead()
 	$head[$h][2] = 'accounts';
 	$h++;
 
+	// Maintenance (RM4214) : ce qui demandait un accès SSH au serveur.
+	$head[$h][0] = dol_buildpath("/mmimail/admin/maintenance.php", 1);
+	$head[$h][1] = $langs->trans("MMIMailMaintenance");
+	$head[$h][2] = 'maintenance';
+	$h++;
+
 	complete_head_from_modules($conf, $langs, null, $head, $h, 'mmimail@mmimail');
 
 	return $head;
