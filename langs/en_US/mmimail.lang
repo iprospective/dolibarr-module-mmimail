@@ -206,3 +206,12 @@ MMIMailMaintTablesQuestion=Create the missing tables (%s)? Existing tables and t
 MMIMailMaintTablesDone=%s table(s) created
 MMIMailMaintTablesFailed=Creating the tables failed: %s
 MMIMailMaintTablesStillMissing=Some tables are still missing
+
+# Display source (RM4101)
+MMIMailViewSource=Message display
+MMIMailViewSourceHelp=Where the displayed body comes from when a message is opened. A button always switches source for the open message.
+MMIMailViewSourceImap=The original message, read again from the server
+MMIMailViewSourceIndexed=The indexed text (no formatting)
+MMIMailViewOriginal=View the original
+MMIMailBodyStored=View the indexed text
+MMIMailOriginalUnavailable=The original could not be read from the server (%s): the indexed text is shown instead.

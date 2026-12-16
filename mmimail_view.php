@@ -29,7 +29,10 @@ if (empty($user->rights->mmimail->message->read) && empty($user->admin)) {
 }
 
 $id = GETPOSTINT('id');
-$showOriginal = GETPOSTINT('original');
+// Source du corps (RM4101) : l'option, sauf choix explicite pour ce message.
+$source = mmimailViewSource(getDolGlobalString('MMIMAIL_VIEW_SOURCE', 'imap'),
+	GETPOSTISSET('original') ? GETPOST('original', 'aZ09') : null);
+$showOriginal = ($source === 'imap');
 $showHeaders = GETPOSTINT('headers');
 
 $acl = new MmimailAcl($db);
@@ -226,13 +229,15 @@ if ($location === null) {
 
 print '<div class="tabsAction">';
 if ($location !== null) {
-	print '<a class="butAction" href="?id='.$id.($showOriginal ? '&original=1' : '').'&headers='.($showHeaders ? '0' : '1').'">';
+	print '<a class="butAction" href="?id='.$id.'&original='.($showOriginal ? '1' : '0').'&headers='.($showHeaders ? '0' : '1').'">';
 	print $langs->trans($showHeaders ? "MMIMailHideHeaders" : "MMIMailShowHeaders").'</a>';
 }
+// Bascule pour CE message : le choix est explicite dans l'URL (original=1 ou 0),
+// sinon l'option de la configuration reprendrait la main (RM4101).
 if (!$showOriginal && $location !== null) {
 	print '<a class="butAction" href="?id='.$id.'&original=1">'.$langs->trans("MMIMailViewOriginal").'</a>';
 } elseif ($showOriginal) {
-	print '<a class="butAction" href="?id='.$id.'">'.$langs->trans("MMIMailBodyStored").'</a>';
+	print '<a class="butAction" href="?id='.$id.'&original=0">'.$langs->trans("MMIMailBodyStored").'</a>';
 }
 print '</div>';
 

@@ -11,6 +11,7 @@
 
 require_once dirname(__FILE__).'/../main_load.inc.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
+dol_include_once('/mmimail/lib/mmimail_display.lib.php');
 dol_include_once('/mmimail/lib/mmimail.lib.php');
 dol_include_once('/mmimail/class/mmimailaccount.class.php');
 dol_include_once('/mmimail/class/mmimailconnector.class.php');
@@ -33,6 +34,11 @@ $accountid = GETPOST('accountid', 'int');
 if ($action == 'setconst' && !empty($user->admin)) {
 	foreach (array('MMIMAIL_EXCLUDED_FOLDERS_DEFAULT', 'MMIMAIL_BODY_MAX_BYTES', 'MMIMAIL_FETCH_BATCH') as $const) {
 		dolibarr_set_const($db, $const, GETPOST($const, 'alphanohtml'), 'chaine', 0, '', $conf->entity);
+	}
+	// Source d'affichage d'un message (RM4101) : seules les valeurs connues passent.
+	$viewSource = GETPOST('MMIMAIL_VIEW_SOURCE', 'aZ09');
+	if (in_array($viewSource, array('imap', 'indexed'), true)) {
+		dolibarr_set_const($db, 'MMIMAIL_VIEW_SOURCE', $viewSource, 'chaine', 0, '', $conf->entity);
 	}
 	setEventMessages($langs->trans("RecordModifiedSuccessfully"), null, 'mesgs');
 }
@@ -153,6 +159,13 @@ print '<td><input type="number" name="MMIMAIL_BODY_MAX_BYTES" value="'.dol_escap
 
 print '<tr class="oddeven"><td>'.$langs->trans("MMIMailFetchBatch").'</td>';
 print '<td><input type="number" name="MMIMAIL_FETCH_BATCH" value="'.dol_escape_htmltag(getDolGlobalString('MMIMAIL_FETCH_BATCH', '200')).'"></td></tr>';
+print '<tr class="oddeven"><td>'.$langs->trans("MMIMailViewSource").'<br><span class="opacitymedium small">'.$langs->trans("MMIMailViewSourceHelp").'</span></td>';
+$current = mmimailViewSource(getDolGlobalString('MMIMAIL_VIEW_SOURCE', 'imap'));
+print '<td><select name="MMIMAIL_VIEW_SOURCE">';
+foreach (array('imap' => 'MMIMailViewSourceImap', 'indexed' => 'MMIMailViewSourceIndexed') as $value => $label) {
+	print '<option value="'.$value.'"'.($current === $value ? ' selected' : '').'>'.$langs->trans($label).'</option>';
+}
+print '</select></td></tr>';
 
 print '</table>';
 print '<div class="center"><input type="submit" class="button" value="'.$langs->trans("Save").'"></div>';
