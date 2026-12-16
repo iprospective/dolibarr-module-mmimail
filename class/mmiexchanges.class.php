@@ -375,6 +375,16 @@ class MmiExchanges
 		}
 		$out .= '</tr>';
 
+		// Ligne de filtres sous les en-têtes (RM4100) : un contenu HTML par clé de
+		// colonne, fourni par la page. Sans l'option, le rendu est inchangé.
+		if (!empty($options['filters']) && is_array($options['filters'])) {
+			$out .= '<tr class="liste_titre_filter">';
+			foreach ($columns as $key => $def) {
+				$out .= '<td class="liste_titre">'.(isset($options['filters'][$key]) ? $options['filters'][$key] : '').'</td>';
+			}
+			$out .= '</tr>';
+		}
+
 		if (empty($rows)) {
 			$vide = !empty($options['empty']) ? $options['empty'] : $langs->trans("MMIExchangeNone");
 			$out .= '<tr class="oddeven"><td colspan="'.count($columns).'" class="opacitymedium center">'

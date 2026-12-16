@@ -13,6 +13,8 @@ require_once dirname(__FILE__).'/main_load.inc.php';
 dol_include_once('/mmimail/lib/mmimail.lib.php');
 dol_include_once('/mmimail/lib/mmimail_display.lib.php');
 dol_include_once('/mmimail/class/mmimailaccount.class.php');
+dol_include_once('/mmimail/class/mmimailfolders.class.php');
+require_once DOL_DOCUMENT_ROOT.'/core/class/html.form.class.php';
 
 global $conf, $db, $langs, $user;
 
@@ -26,12 +28,34 @@ $search = GETPOST('search', 'alphanohtml');
 $accountFilter = GETPOSTINT('fk_account');
 $folderFilter = GETPOST('folder', 'alphanohtml');
 $direction = GETPOST('direction', 'aZ09');
+// Filtres par colonne (RM4100)
+$searchSubject = GETPOST('search_subject', 'alphanohtml');
+$searchPeer = GETPOST('search_peer', 'alphanohtml');
+$searchLinked = GETPOST('search_linked', 'alphanohtml');
+$attachments = GETPOST('attachments', 'aZ09');
+$dateFrom = dol_mktime(0, 0, 0, GETPOSTINT('datefrommonth'), GETPOSTINT('datefromday'), GETPOSTINT('datefromyear'));
+$dateTo = dol_mktime(23, 59, 59, GETPOSTINT('datetomonth'), GETPOSTINT('datetoday'), GETPOSTINT('datetoyear'));
 $page = GETPOSTINT('page') > 0 ? GETPOSTINT('page') : 0;
 $limit = GETPOSTINT('limit') > 0 ? GETPOSTINT('limit') : $conf->liste_limit;
 $offset = $limit * $page;
 
 $filters = array('search' => $search, 'fk_account' => $accountFilter,
-	'folder' => $folderFilter, 'direction' => $direction);
+	'folder' => $folderFilter, 'direction' => $direction,
+	'subject' => $searchSubject, 'peer' => $searchPeer, 'linked' => $searchLinked,
+	'attachments' => $attachments, 'date_from' => $dateFrom, 'date_to' => $dateTo);
+
+// Les filtres suivent la pagination : sans eux, la page 2 repartait sans filtre.
+$param = mmimailQueryString(array(
+	'search' => $search, 'fk_account' => $accountFilter, 'folder' => $folderFilter, 'direction' => $direction,
+	'search_subject' => $searchSubject, 'search_peer' => $searchPeer, 'search_linked' => $searchLinked,
+	'attachments' => $attachments,
+	'datefromday' => $dateFrom ? dol_print_date($dateFrom, '%d') : '', 'datefrommonth' => $dateFrom ? dol_print_date($dateFrom, '%m') : '',
+	'datefromyear' => $dateFrom ? dol_print_date($dateFrom, '%Y') : '',
+	'datetoday' => $dateTo ? dol_print_date($dateTo, '%d') : '', 'datetomonth' => $dateTo ? dol_print_date($dateTo, '%m') : '',
+	'datetoyear' => $dateTo ? dol_print_date($dateTo, '%Y') : '',
+	'limit' => (GETPOSTINT('limit') > 0 ? $limit : ''),
+));
+$hasFilter = ($param !== '');
 $fromWhere = mmimailListSql($db, $user, $filters);
 
 $nbtotal = 0;
@@ -53,7 +77,7 @@ $resql = $db->query($sql);
 llxHeader('', $langs->trans("MMIMailMessages"), '');
 
 $title = $langs->trans("MMIMailMessages");
-print_barre_liste($title, $page, $_SERVER["PHP_SELF"], '', '', '', '', $nbtotal, $nbtotal, 'email', 0, '', '', $limit);
+print_barre_liste($title, $page, $_SERVER["PHP_SELF"], $param, '', '', '', $nbtotal, $nbtotal, 'email', 0, '', '', $limit);
 
 // --- Filtres
 $accounts = (new MmimailAccount($db))->fetchAll();
@@ -62,27 +86,48 @@ dol_include_once('/mmimail/class/mmiexchanges.class.php');
 $acl = new MmimailAcl($db);
 $allowed = $acl->allowedAccounts($user);
 
+// Un seul formulaire englobe la recherche et le tableau : les filtres sous les
+// colonnes et la recherche plein texte partent ensemble.
+$form = new Form($db);
 print '<form method="GET" action="'.$_SERVER["PHP_SELF"].'">';
 print '<div class="divsearchfield">';
 print '<input type="text" class="minwidth300" name="search" value="'.dol_escape_htmltag($search).'" placeholder="'.$langs->trans("MMIMailSearchPlaceholder").'"> ';
-print '<select name="fk_account"><option value="">'.$langs->trans("MMIMailAllAccounts").'</option>';
+print '<input type="submit" class="button small" value="'.$langs->trans("Search").'">';
+print '</div><br>';
+
+// Filtres par colonne (RM4100), chacun sous sa colonne.
+$selAccount = '<select name="fk_account" class="maxwidth150"><option value="">'.$langs->trans("MMIMailAllAccounts").'</option>';
 foreach ((array) $accounts as $one) {
 	if (!in_array($one->id, $allowed, true)) {
 		continue;
 	}
-	print '<option value="'.$one->id.'"'.($accountFilter == $one->id ? ' selected' : '').'>'.dol_escape_htmltag($one->label).'</option>';
+	$selAccount .= '<option value="'.$one->id.'"'.($accountFilter == $one->id ? ' selected' : '').'>'.dol_escape_htmltag($one->label).'</option>';
 }
-print '</select> ';
-print '<select name="direction">';
-print '<option value="">'.$langs->trans("MMIMailAllDirections").'</option>';
-print '<option value="in"'.($direction == 'in' ? ' selected' : '').'>'.$langs->trans("MMIMailReceived").'</option>';
-print '<option value="out"'.($direction == 'out' ? ' selected' : '').'>'.$langs->trans("MMIMailSent").'</option>';
-print '</select> ';
-print '<input type="submit" class="button small" value="'.$langs->trans("Search").'">';
-if ($search !== '' || $accountFilter || $direction !== '') {
-	print ' <a class="button button-cancel small" href="'.$_SERVER["PHP_SELF"].'">'.$langs->trans("Reset").'</a>';
+$selAccount .= '</select>';
+$selFolder = '<select name="folder" class="maxwidth150"><option value="">'.$langs->trans("MMIMailAllFolders").'</option>';
+if (!empty($allowed)) {
+	$resf = $db->query("SELECT DISTINCT folder FROM ".MAIN_DB_PREFIX."mmimail_location WHERE fk_account IN (".implode(',', array_map('intval', $allowed)).") AND state <> 'deleted' ORDER BY folder");
+	while ($resf && ($of = $db->fetch_object($resf))) {
+		$selFolder .= '<option value="'.dol_escape_htmltag($of->folder).'"'.($folderFilter === $of->folder ? ' selected' : '').'>'.dol_escape_htmltag(MmimailFolders::displayName($of->folder)).'</option>';
+	}
 }
-print '</div></form><br>';
+$selFolder .= '</select>';
+$columnFilters = array(
+	'date'     => $form->selectDate($dateFrom ?: -1, 'datefrom', 0, 0, 1, '', 1, 0, 0, '', '', '', '', 1, '', $langs->trans("From"))
+		.'<br>'.$form->selectDate($dateTo ?: -1, 'dateto', 0, 0, 1, '', 1, 0, 0, '', '', '', '', 1, '', $langs->trans("to")),
+	'way'      => '<select name="direction"><option value="">'.$langs->trans("MMIMailAllDirections").'</option>'
+		.'<option value="in"'.($direction == 'in' ? ' selected' : '').'>'.$langs->trans("MMIMailReceived").'</option>'
+		.'<option value="out"'.($direction == 'out' ? ' selected' : '').'>'.$langs->trans("MMIMailSent").'</option></select>',
+	'peer'     => '<input type="text" class="maxwidth125" name="search_peer" value="'.dol_escape_htmltag($searchPeer).'">',
+	'subject'  => '<input type="text" class="maxwidth200" name="search_subject" value="'.dol_escape_htmltag($searchSubject).'">',
+	'links'    => '<input type="text" class="maxwidth150" name="search_linked" value="'.dol_escape_htmltag($searchLinked).'">',
+	'location' => $selAccount.'<br>'.$selFolder,
+	'size'     => '<select name="attachments" title="'.dol_escape_htmltag($langs->trans("MMIMailAttachments")).'"><option value="">📎</option>'
+		.'<option value="yes"'.($attachments === 'yes' ? ' selected' : '').'>'.$langs->trans("Yes").'</option>'
+		.'<option value="no"'.($attachments === 'no' ? ' selected' : '').'>'.$langs->trans("No").'</option></select> '
+		.'<button type="submit" class="liste_titre button_search" name="button_search" value="1">'.img_picto($langs->trans("Search"), 'search').'</button>'
+		.($hasFilter ? ' <a class="liste_titre button_removefilter" href="'.$_SERVER["PHP_SELF"].'" title="'.dol_escape_htmltag($langs->trans("RemoveFilter")).'">'.img_picto($langs->trans("RemoveFilter"), 'searchclear').'</a>' : ''),
+);
 
 // Les lignes prennent la forme commune des échanges, puis c'est LE rendu du socle
 // qui les affiche — le même que l'onglet d'une fiche. Deux tableaux écrits à la
@@ -116,7 +161,9 @@ while ($resql && ($obj = $db->fetch_object($resql))) {
 print MmiExchanges::render($rows, array(
 	'columns' => MmiExchanges::COLUMNS_LIST,
 	'empty'   => $langs->trans("MMIMailNoMessage"),
+	'filters' => $columnFilters,
 ));
+print '</form>';
 
 llxFooter();
 $db->close();
