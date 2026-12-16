@@ -64,6 +64,40 @@ function mmimailListSql($db, User $user, $filters = array())
 	if (!empty($filters['direction'])) {
 		$sql .= " AND m.direction = '".$db->escape($filters['direction'])."'";
 	}
+	// Filtres par colonne (RM4100). Les valeurs passent par escapeforlike : un
+	// « % » ou un « _ » saisi est cherché tel quel, pas pris pour un joker.
+	if (isset($filters['subject']) && trim((string) $filters['subject']) !== '') {
+		$sql .= " AND m.subject LIKE '%".$db->escape($db->escapeforlike(trim((string) $filters['subject'])))."%'";
+	}
+	if (isset($filters['peer']) && trim((string) $filters['peer']) !== '') {
+		// Le correspondant est l'expéditeur d'un message reçu, le destinataire d'un
+		// message envoyé : on cherche des deux côtés, sur l'adresse et sur le nom.
+		$like = "'%".$db->escape($db->escapeforlike(trim((string) $filters['peer'])))."%'";
+		$sql .= " AND (a.email LIKE ".$like." OR a.display_name_last LIKE ".$like;
+		$sql .= " OR EXISTS (SELECT 1 FROM ".$P."mmimail_recipient rp";
+		$sql .= "   INNER JOIN ".$P."mmimail_address rpa ON rpa.rowid = rp.fk_address";
+		$sql .= "   WHERE rp.fk_message = m.rowid AND (rpa.email LIKE ".$like." OR rpa.display_name_last LIKE ".$like.")))";
+	}
+	if (isset($filters['linked']) && trim((string) $filters['linked']) !== '') {
+		// « Rattaché à » : le nom du tiers, du contact ou du projet, ou la référence du projet.
+		$like = "'%".$db->escape($db->escapeforlike(trim((string) $filters['linked'])))."%'";
+		$sql .= " AND EXISTS (SELECT 1 FROM ".$P."mmimail_message_link mlk";
+		$sql .= "   LEFT JOIN ".$P."societe lks ON mlk.element_type = 'societe' AND lks.rowid = mlk.fk_element";
+		$sql .= "   LEFT JOIN ".$P."socpeople lkc ON mlk.element_type = 'socpeople' AND lkc.rowid = mlk.fk_element";
+		$sql .= "   LEFT JOIN ".$P."projet lkp ON mlk.element_type = 'projet' AND lkp.rowid = mlk.fk_element";
+		$sql .= "   WHERE mlk.fk_message = m.rowid AND (lks.nom LIKE ".$like;
+		$sql .= "     OR CONCAT(COALESCE(lkc.firstname, ''), ' ', COALESCE(lkc.lastname, '')) LIKE ".$like;
+		$sql .= "     OR lkp.title LIKE ".$like." OR lkp.ref LIKE ".$like."))";
+	}
+	if (!empty($filters['date_from'])) {
+		$sql .= " AND m.date_msg >= '".$db->idate((int) $filters['date_from'])."'";
+	}
+	if (!empty($filters['date_to'])) {
+		$sql .= " AND m.date_msg <= '".$db->idate((int) $filters['date_to'])."'";
+	}
+	if (isset($filters['attachments']) && in_array($filters['attachments'], array('yes', 'no'), true)) {
+		$sql .= " AND m.has_attachments = ".($filters['attachments'] === 'yes' ? 1 : 0);
+	}
 	if (!empty($filters['search'])) {
 		$search = $db->escape($filters['search']);
 		$sql .= " AND (m.subject LIKE '%".$search."%' OR b.body_text LIKE '%".$search."%'";
@@ -78,6 +112,33 @@ function mmimailListSql($db, User $user, $filters = array())
 	}
 
 	return $sql;
+}
+
+/**
+ * Paramètres de liste sous forme de query string, pour print_barre_liste (RM4100).
+ *
+ * Le « & » initial est la convention du cœur : il colle « &page=N » derrière ce
+ * qu'on lui donne, sans séparateur. Sans ce préfixe, l'URL de la page suivante
+ * devenait « ?page=1limit=40 » et la pagination ne bougeait plus (défaut vécu
+ * dans le webmail). Une valeur vide n'est pas transmise : pas de « & » orphelin.
+ *
+ * Pure : elle ne lit que ce qu'on lui donne, contrairement à
+ * mmimailWebmailQueryString() qui lit des globales.
+ *
+ * @param  array  $params Nom => valeur
+ * @return string         « &a=1&b=2 », ou chaîne vide
+ */
+function mmimailQueryString(array $params)
+{
+	$query = array();
+	foreach ($params as $k => $v) {
+		if ($v === '' || $v === null || $v === 0 || $v === '0' || $v === false) {
+			continue;
+		}
+		$query[] = urlencode((string) $k).'='.urlencode((string) $v);
+	}
+
+	return empty($query) ? '' : '&'.implode('&', $query);
 }
 
 /**
