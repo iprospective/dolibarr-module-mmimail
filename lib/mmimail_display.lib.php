@@ -115,6 +115,30 @@ function mmimailListSql($db, User $user, $filters = array())
 }
 
 /**
+ * D'où afficher le corps d'un message (RM4101).
+ *
+ * Deux formulations du demandeur se complètent : une option pour voir
+ * systématiquement le message d'origine (9/12), et, sans stockage local, « on
+ * fait toujours une requête IMAP et on affiche depuis IMAP » (16/12, RM4215).
+ * D'où le défaut « imap ». RM4215 ajoutera « local ».
+ *
+ * Un choix explicite dans l'URL l'emporte sur l'option : c'est le bouton qui
+ * bascule pour UN message. Une valeur d'option inconnue retombe sur le défaut.
+ *
+ * @param  string      $option Valeur de MMIMAIL_VIEW_SOURCE
+ * @param  string|null $url    Paramètre « original » de l'URL, ou null s'il est absent
+ * @return string              'imap' ou 'indexed'
+ */
+function mmimailViewSource($option, $url = null)
+{
+	if ($url !== null && $url !== '') {
+		return ((string) $url === '1') ? 'imap' : 'indexed';
+	}
+
+	return ((string) $option === 'indexed') ? 'indexed' : 'imap';
+}
+
+/**
  * Paramètres de liste sous forme de query string, pour print_barre_liste (RM4100).
  *
  * Le « & » initial est la convention du cœur : il colle « &page=N » derrière ce

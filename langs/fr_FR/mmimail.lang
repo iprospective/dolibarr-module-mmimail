@@ -371,3 +371,9 @@ MMIMailMaintTablesQuestion=Créer les tables manquantes (%s) ? Les tables exista
 MMIMailMaintTablesDone=%s table(s) créée(s)
 MMIMailMaintTablesFailed=La création des tables a échoué : %s
 MMIMailMaintTablesStillMissing=Des tables manquent encore
+
+# Source d'affichage (RM4101)
+MMIMailViewSource=Affichage d'un message
+MMIMailViewSourceHelp=D'où vient le corps affiché quand on ouvre un message. Un bouton permet toujours de basculer pour le message ouvert.
+MMIMailViewSourceImap=Le message d'origine, relu sur le serveur
+MMIMailViewSourceIndexed=Le texte indexé (sans mise en forme)
