@@ -28,6 +28,17 @@ function mmimailAdminPrepareHead()
 	$head[$h][2] = 'accounts';
 	$h++;
 
+	// Règles de tri et signatures (RM3337).
+	$head[$h][0] = dol_buildpath("/mmimail/admin/rules.php", 1);
+	$head[$h][1] = $langs->trans("MMIMailRules");
+	$head[$h][2] = 'rules';
+	$h++;
+
+	$head[$h][0] = dol_buildpath("/mmimail/admin/signatures.php", 1);
+	$head[$h][1] = $langs->trans("MMIMailSignatures");
+	$head[$h][2] = 'signatures';
+	$h++;
+
 	// Maintenance (RM4214) : ce qui demandait un accès SSH au serveur.
 	$head[$h][0] = dol_buildpath("/mmimail/admin/maintenance.php", 1);
 	$head[$h][1] = $langs->trans("MMIMailMaintenance");
