@@ -314,6 +314,67 @@ class MmimailMatcher
 	 * @param  int    $fk_element   Identifiant de la fiche
 	 * @return int                  Nombre de rattachements posés, ou -1 si erreur
 	 */
+	/**
+	 * Rattache des messages qui viennent d'être collectés (RM4199).
+	 *
+	 * La collecte enregistrait les messages sans jamais poser leurs liens : la
+	 * table `mmimail_message_link` restait vide, et l'onglet « Échanges » — qui
+	 * ne lit qu'elle — n'affichait rien, sans erreur. Il fallait rejouer
+	 * `mmimail_rematch.php` à la main. Constaté le 2026-12-16 : 0 lien pour
+	 * 2 194 messages indexés.
+	 *
+	 * Mêmes règles que le rattrapage, restreintes aux messages donnés : elles
+	 * sont idempotentes (NOT EXISTS / INSERT IGNORE), un message déjà rattaché
+	 * ne crée donc aucun doublon.
+	 *
+	 * @param  int[] $ids Identifiants de messages
+	 * @return int        Nombre de rattachements posés, ou -1 si erreur
+	 */
+	public function linkMessages(array $ids)
+	{
+		$ids = self::cleanIds($ids);
+		if (empty($ids)) {
+			return 0;
+		}
+
+		$total = 0;
+		foreach (array_chunk($ids, 500) as $chunk) {
+			$n = $this->runMatchQueries(' AND m.rowid IN ('.implode(',', $chunk).')');
+			if ($n < 0) {
+				return -1;
+			}
+			$total += $n;
+		}
+		foreach (array('matchByTrackid', 'matchByReference', 'matchByThread') as $rule) {
+			$n = $this->$rule(0, $ids);
+			if ($n < 0) {
+				return -1;
+			}
+			$total += $n;
+		}
+
+		return $total;
+	}
+
+	/**
+	 * Identifiants entiers, positifs, sans doublon.
+	 *
+	 * @param  array $ids Valeurs brutes
+	 * @return int[]
+	 */
+	public static function cleanIds(array $ids)
+	{
+		$out = array();
+		foreach ($ids as $id) {
+			$id = (int) $id;
+			if ($id > 0) {
+				$out[$id] = $id;
+			}
+		}
+
+		return array_values($out);
+	}
+
 	public function rematchElement($element_type, $fk_element)
 	{
 		$where = " AND al.element_type = '".$this->db->escape($element_type)."' AND al.fk_element = ".(int) $fk_element;
@@ -608,7 +669,7 @@ class MmimailMatcher
 	 * @param  int $limit Nombre maximal de messages examinés (0 = tous)
 	 * @return int        Nombre de rattachements posés, ou -1 si erreur
 	 */
-	public function matchByReference($limit = 0)
+	public function matchByReference($limit = 0, array $onlyIds = array())
 	{
 		// Motif commun aux numérotations du parc : deux lettres, l'année et le
 		// mois, un tiret, un compteur (PR2408-025911, CO2506-008697, FA2604-000007).
@@ -617,8 +678,12 @@ class MmimailMatcher
 		$sql = "SELECT m.rowid, m.subject, GROUP_CONCAT(att.filename SEPARATOR ' ') as filenames";
 		$sql .= " FROM ".MAIN_DB_PREFIX."mmimail_message m";
 		$sql .= " LEFT JOIN ".MAIN_DB_PREFIX."mmimail_attachment att ON att.fk_message = m.rowid";
-		$sql .= " WHERE m.subject REGEXP '".$this->db->escape($pattern)."'";
-		$sql .= " OR att.filename REGEXP '".$this->db->escape($pattern)."'";
+		$sql .= " WHERE (m.subject REGEXP '".$this->db->escape($pattern)."'";
+		$sql .= " OR att.filename REGEXP '".$this->db->escape($pattern)."')";
+		$onlyIds = self::cleanIds($onlyIds);
+		if (!empty($onlyIds)) {
+			$sql .= " AND m.rowid IN (".implode(',', $onlyIds).")";
+		}
 		$sql .= " GROUP BY m.rowid";
 		if ($limit > 0) {
 			$sql .= $this->db->plimit($limit, 0);
@@ -713,12 +778,15 @@ class MmimailMatcher
 	 * @param  int $limit Nombre maximal de messages traités (0 = tous)
 	 * @return int        Nombre de rattachements posés, ou -1 si erreur
 	 */
-	public function matchByTrackid($limit = 0)
+	public function matchByTrackid($limit = 0, array $onlyIds = array())
 	{
 		// Renseigne d'abord la colonne pour les messages déjà collectés.
 		$sql = "UPDATE ".MAIN_DB_PREFIX."mmimail_message";
 		$sql .= " SET trackid = REGEXP_REPLACE(message_id, '^.*-dolibarr-([A-Za-z]+[0-9]+)@.*$', '\\\\1')";
 		$sql .= " WHERE trackid IS NULL AND message_id LIKE '%-dolibarr-%'";
+		$onlyIds = self::cleanIds($onlyIds);
+		$restrict = empty($onlyIds) ? '' : " AND rowid IN (".implode(',', $onlyIds).")";
+		$sql .= $restrict;
 		if (!$this->db->query($sql)) {
 			$this->error = $this->db->lasterror();
 			return -1;
@@ -726,6 +794,7 @@ class MmimailMatcher
 
 		$sql = "SELECT rowid, trackid FROM ".MAIN_DB_PREFIX."mmimail_message";
 		$sql .= " WHERE trackid IS NOT NULL AND trackid <> ''";
+		$sql .= $restrict;
 		if ($limit > 0) {
 			$sql .= $this->db->plimit($limit, 0);
 		}
@@ -785,7 +854,7 @@ class MmimailMatcher
 	 * @param  int $limit Nombre maximal de fils traités (0 = tous)
 	 * @return int        Nombre de rattachements posés, ou -1 si erreur
 	 */
-	public function matchByThread($limit = 0)
+	public function matchByThread($limit = 0, array $onlyIds = array())
 	{
 		$documents = array("'propal'", "'commande'", "'facture'", "'order_supplier'", "'shipping'", "'ticket'");
 		$now = "'".$this->db->idate(dol_now())."'";
@@ -801,6 +870,12 @@ class MmimailMatcher
 		$sql .= " AND NOT EXISTS (SELECT 1 FROM ".MAIN_DB_PREFIX."mmimail_message_link ml2";
 		$sql .= "   WHERE ml2.fk_message = m2.rowid AND ml2.element_type = ml.element_type";
 		$sql .= "   AND ml2.fk_element = ml.fk_element)";
+		$onlyIds = self::cleanIds($onlyIds);
+		if (!empty($onlyIds)) {
+			// Le message neuf peut être l'envoi rattaché (m1) comme la réponse (m2).
+			$in = implode(',', $onlyIds);
+			$sql .= " AND (m1.rowid IN (".$in.") OR m2.rowid IN (".$in."))";
+		}
 		if ($limit > 0) {
 			$sql .= " LIMIT ".(int) $limit;
 		}
