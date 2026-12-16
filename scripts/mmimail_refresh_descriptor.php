@@ -84,26 +84,17 @@ if (empty($before['drift'])) {
 
 // L'ordre compte : on retire l'ancien AVANT de réinsérer, sinon `insert_tabs`
 // ajoute à la suite et la page morte survit à côté de la bonne.
-$err = 0;
-$err += (int) $module->delete_tabs();
-$err += (int) $module->insert_tabs();
-$err += (int) $module->delete_module_parts();
-$err += (int) $module->insert_module_parts();
-// Les MENUS aussi (RM3333) : une entrée ajoutée au descripteur après
-// l'activation n'apparaît jamais, et la page reste inaccessible alors qu'elle
-// existe. `delete_menus` ne touche que les entrées de ce module.
-$err += (int) $module->delete_menus();
-$err += (int) $module->insert_menus();
-
-if ($err) {
-	print "\n✗ ".$err." erreur(s) pendant la resynchronisation : ".$module->error."\n";
+// Même séquence que la page de maintenance (RM4214) : une seule implémentation.
+$applied = mmimailDescriptorApply($db, $module, (int) $conf->entity);
+if ($applied['errors']) {
+	print "\n✗ ".$applied['errors']." erreur(s) pendant la resynchronisation : ".$applied['error']."\n";
 	exit(1);
 }
 
 // Relecture : une écriture acceptée n'est pas une écriture appliquée. Les
 // constantes sont mises en cache dans $conf pour la durée du processus, donc on
 // interroge la base, pas $conf.
-$after = mmimailDescriptorDiff($db, $module, (int) $conf->entity);
+$after = $applied['after'];
 print "\n";
 mmimailDescriptorPrint($after, 'Après resynchronisation');
 
