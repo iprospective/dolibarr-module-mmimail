@@ -1,6 +1,6 @@
 -- RM4098 : domaines déclarés par tiers.
 --
--- Une entreprise peut avoir PLUSIEURS domaines — calyclay.com et calyclay.shop
+-- Une entreprise peut avoir PLUSIEURS domaines — example.com et example.net
 -- sont la même société. Le rattachement automatique ne savait deviner qu'un
 -- seul domaine, celui de l'adresse portée par la fiche tiers, et seulement
 -- quand aucun autre tiers ne la partageait.

@@ -8,7 +8,7 @@
  * \ingroup mmimail
  * \brief   Domaines déclarés par tiers (RM4098).
  *
- * Le besoin vient d'un cas réel : `calyclay.com` et `calyclay.shop` sont la
+ * Le besoin vient d'un cas réel : `example.com` et `example.net` sont la
  * même entreprise, et le rattachement automatique ne savait deviner qu'un
  * domaine par fiche.
  *
@@ -25,57 +25,57 @@ MmimailTestRun::group('Domaines — normaliser ce qu\'un humain tape');
 
 // Tout ceci désigne le même domaine. Refuser la saisie plutôt que la comprendre
 // n'apporterait rien.
-foreach (array('calyclay.com', 'CalyClay.COM', '  calyclay.com  ', '@calyclay.com',
-	'contact@calyclay.com', 'https://calyclay.com/', 'http://www.calyclay.com',
-	'www.calyclay.com', 'calyclay.com/contact') as $saisie) {
-	MmimailTestRun::same('calyclay.com', MmimailDomain::normalize($saisie),
-		'« '.$saisie.' » → calyclay.com');
+foreach (array('example.com', 'Example.COM', '  example.com  ', '@example.com',
+	'contact@example.com', 'https://example.com/', 'http://www.example.com',
+	'www.example.com', 'example.com/contact') as $saisie) {
+	MmimailTestRun::same('example.com', MmimailDomain::normalize($saisie),
+		'« '.$saisie.' » → example.com');
 }
 
 // Et ce qui n'est pas un domaine ne doit pas en devenir un.
-foreach (array('', '   ', 'calyclay', 'pas de domaine ici', 'a b.fr', '.', '..') as $mauvais) {
+foreach (array('', '   ', 'example', 'pas de domaine ici', 'a b.fr', '.', '..') as $mauvais) {
 	MmimailTestRun::same('', MmimailDomain::normalize($mauvais),
 		'refusé : « '.($mauvais !== '' ? $mauvais : '(vide)').' »');
 }
 
 // Un sous-domaine reste un sous-domaine : on ne le réduit pas.
-MmimailTestRun::same('mail.calyclay.com', MmimailDomain::normalize('mail.calyclay.com'),
+MmimailTestRun::same('mail.example.com', MmimailDomain::normalize('mail.example.com'),
 	'un sous-domaine est conservé tel quel');
 
 MmimailTestRun::group('Domaines — extraire celui d\'une adresse');
 
-MmimailTestRun::same('calyclay.shop', MmimailDomain::domainOf('contact@calyclay.shop'), 'adresse simple');
-MmimailTestRun::same('calyclay.shop', MmimailDomain::domainOf('Contact@CalyClay.Shop'), 'casse ignorée');
+MmimailTestRun::same('example.net', MmimailDomain::domainOf('contact@example.net'), 'adresse simple');
+MmimailTestRun::same('example.net', MmimailDomain::domainOf('Contact@Example.net'), 'casse ignorée');
 MmimailTestRun::same('', MmimailDomain::domainOf('pas-une-adresse'), 'sans @ : rien');
 MmimailTestRun::same('', MmimailDomain::domainOf(''), 'vide : rien');
 // Une adresse biscornue avec deux « @ » : c'est le DERNIER qui compte.
-MmimailTestRun::same('calyclay.com', MmimailDomain::domainOf('"a@b"@calyclay.com'),
+MmimailTestRun::same('example.com', MmimailDomain::domainOf('"a@b"@example.com'),
 	'le dernier @ délimite le domaine');
 
 MmimailTestRun::group('Domaines — résoudre le tiers, plusieurs domaines par entreprise');
 
 // Le cas du demandeur : deux domaines, une seule entreprise.
 $declares = array(
-	'calyclay.com' => array('fk_soc' => 6, 'with_subdomains' => true, 'collect' => true),
-	'calyclay.shop' => array('fk_soc' => 6, 'with_subdomains' => true, 'collect' => true),
+	'example.com' => array('fk_soc' => 6, 'with_subdomains' => true, 'collect' => true),
+	'example.net' => array('fk_soc' => 6, 'with_subdomains' => true, 'collect' => true),
 	'eoris.fr' => array('fk_soc' => 12, 'with_subdomains' => false, 'collect' => true),
 	'interne.fr' => array('fk_soc' => 99, 'with_subdomains' => true, 'collect' => false),
 );
 
-MmimailTestRun::same(6, MmimailDomain::resolve('contact@calyclay.com', $declares),
-	'calyclay.com → tiers 6');
-MmimailTestRun::same(6, MmimailDomain::resolve('vente@calyclay.shop', $declares),
-	'calyclay.shop → le MÊME tiers 6 : c\'est tout l\'objet du ticket');
+MmimailTestRun::same(6, MmimailDomain::resolve('contact@example.com', $declares),
+	'example.com → tiers 6');
+MmimailTestRun::same(6, MmimailDomain::resolve('vente@example.net', $declares),
+	'example.net → le MÊME tiers 6 : c\'est tout l\'objet du ticket');
 MmimailTestRun::same(12, MmimailDomain::resolve('x@eoris.fr', $declares), 'eoris.fr → tiers 12');
 MmimailTestRun::same(0, MmimailDomain::resolve('x@inconnu.fr', $declares), 'domaine non déclaré → 0');
 MmimailTestRun::same(0, MmimailDomain::resolve('pas-une-adresse', $declares), 'adresse invalide → 0');
-MmimailTestRun::same(0, MmimailDomain::resolve('x@calyclay.com', array()), 'aucune déclaration → 0');
+MmimailTestRun::same(0, MmimailDomain::resolve('x@example.com', array()), 'aucune déclaration → 0');
 
 MmimailTestRun::group('Domaines — les sous-domaines, et la règle la plus spécifique');
 
-MmimailTestRun::same(6, MmimailDomain::resolve('x@mail.calyclay.com', $declares),
+MmimailTestRun::same(6, MmimailDomain::resolve('x@mail.example.com', $declares),
 	'un sous-domaine suit le domaine déclaré quand with_subdomains');
-MmimailTestRun::same(6, MmimailDomain::resolve('x@a.b.calyclay.com', $declares),
+MmimailTestRun::same(6, MmimailDomain::resolve('x@a.b.example.com', $declares),
 	'à toute profondeur');
 MmimailTestRun::same(0, MmimailDomain::resolve('x@mail.eoris.fr', $declares),
 	'mais PAS quand with_subdomains est faux');
@@ -98,7 +98,7 @@ MmimailTestRun::same(99, MmimailDomain::resolve('x@interne.fr', $declares, false
 	'pour le RATTACHEMENT, le domaine compte');
 MmimailTestRun::same(0, MmimailDomain::resolve('x@interne.fr', $declares, true),
 	'pour la COLLECTE, il est écarté car collect=0');
-MmimailTestRun::same(6, MmimailDomain::resolve('x@calyclay.com', $declares, true),
+MmimailTestRun::same(6, MmimailDomain::resolve('x@example.com', $declares, true),
 	'tandis qu\'un domaine marqué collect passe les deux');
 
 MmimailTestRun::group('Domaines — écriture et refus');

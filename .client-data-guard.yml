@@ -1,0 +1,22 @@
+# Ce dépôt est PUBLIÉ : le module mmimail part sur GitHub (iprospective/dolibarr-module-mmimail).
+#
+# Sa seule présence arme le contrôle `pm-check-no-client-data` du hook pre-commit PM :
+# une ligne ajoutée qui nomme un client ou l'une de ses instances (slug, nom, domaine,
+# IP, adresse, « prénom nom » d'un contact) fait refuser le commit. Les motifs ne sont
+# PAS ici : ils sont lus dans les données privées du PM à chaque exécution. Ce fichier
+# ne porte donc aucune donnée client, et ne doit jamais en porter.
+#
+# Posé par RM4244 : le nom d'un client et ses domaines réels étaient revenus dans le
+# module deux jours après l'anonymisation de RM4050, faute de garde.
+#
+# Exemples et jeux de test : domaines réservés RFC 2606 (example.com, example.net, .example).
+
+# Chemins non contrôlés (globs). Chaque entrée est un trou : n'en ajouter qu'avec un
+# ticket qui dit pourquoi.
+exempt: []
+
+# Mots courants : si l'un d'eux est aussi le slug d'un client, il n'est signalé qu'en
+# position d'identifiant, jamais en prose. Liste générique : elle ne dit pas lequel est
+# un client.
+common_words: [alors, avec, bien, chez, dans, donc, mais, pour, sans, site, test, tout,
+               infra, projet, client, service, admin, demo, dev, prod, shop, web]

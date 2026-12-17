@@ -334,7 +334,7 @@ class MmimailSync
 
 		// Aucune adresse connue, mais un DOMAINE peut être déclaré (RM4098).
 		// C'est ce qui permet d'indexer les échanges avec une entreprise dont
-		// on n'a pas encore saisi le contact : « calyclay.shop » suffit, sans
+		// on n'a pas encore saisi le contact : « example.net » suffit, sans
 		// que chaque adresse de l'entreprise soit dans une fiche.
 		dol_include_once('/mmimail/class/mmimaildomain.class.php');
 		$dom = new MmimailDomain($db);
