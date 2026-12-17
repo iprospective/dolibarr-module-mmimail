@@ -282,9 +282,21 @@ class MmimailParser
 	}
 
 	/**
-	 * Décode un en-tête encodé (RFC 2047) et le ramène en UTF-8.
+	 * Décode un en-tête (RFC 2047) et le ramène en UTF-8 (RM4225).
 	 *
-	 * @param  string $value En-tête brut
+	 * iconv_mime_decode() n'est plus utilisé : il suppose que le texte NON encodé
+	 * est de l'ASCII et, avec ICONV_MIME_DECODE_CONTINUE_ON_ERROR, il SUPPRIME en
+	 * silence tout octet au-delà — « Devis demandé » devenait « Devis demand »,
+	 * « Hélène Dupré » devenait « Hlne Dupr ». Or un en-tête en 8 bits brut est
+	 * légal (RFC 6532, SMTPUTF8) et courant : clients récents, scripts, relais.
+	 * Le caractère ne se remplaçait pas, il disparaissait — on ne voyait même pas
+	 * qu'il manquait quelque chose.
+	 *
+	 * Désormais chaque mot encodé (=?jeu?Q|B?texte?=) est décodé pour lui-même,
+	 * et chaque segment brut passe par toUtf8() : UTF-8 valide gardé tel quel,
+	 * sinon lu comme Windows-1252, le cas des vieux clients.
+	 *
+	 * @param  string $value En-tête brut (déplié)
 	 * @return string        Texte UTF-8
 	 */
 	public static function decodeMimeHeader($value)
@@ -294,18 +306,54 @@ class MmimailParser
 			return '';
 		}
 
-		$decoded = null;
-		if (function_exists('iconv_mime_decode')) {
-			$decoded = @iconv_mime_decode($value, ICONV_MIME_DECODE_CONTINUE_ON_ERROR, 'UTF-8');
-		}
-		if (($decoded === false || $decoded === null || $decoded === '') && function_exists('mb_decode_mimeheader')) {
-			$decoded = @mb_decode_mimeheader($value);
-		}
-		if ($decoded === false || $decoded === null) {
-			$decoded = $value;
+		// Pas de mot encodé : texte brut.
+		if (strpos($value, '=?') === false) {
+			return self::toUtf8($value);
 		}
 
-		return self::toUtf8($decoded);
+		$word = '=\?([^?\s]+)\?([QqBb])\?([^?]*)\?=';
+		// RFC 2047 § 6.2 : les blancs ENTRE deux mots encodés adjacents ne
+		// comptent pas — c'est ainsi qu'un long texte est coupé en plusieurs mots.
+		$value = preg_replace('/('.$word.')\s+(?='.$word.')/', '$1', $value);
+
+		$out = '';
+		$pos = 0;
+		if (preg_match_all('/'.$word.'/', $value, $hits, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
+			foreach ($hits as $hit) {
+				$start = $hit[0][1];
+				$out .= self::toUtf8(substr($value, $pos, $start - $pos));
+				$out .= self::decodeEncodedWord($hit[1][0], $hit[2][0], $hit[3][0]);
+				$pos = $start + strlen($hit[0][0]);
+			}
+		}
+		$out .= self::toUtf8(substr($value, $pos));
+
+		return $out;
+	}
+
+	/**
+	 * Un mot encodé RFC 2047, en UTF-8.
+	 *
+	 * @param  string $charset  Jeu de caractères annoncé, éventuellement suivi
+	 *                          d'une langue RFC 2231 (« UTF-8*fr »)
+	 * @param  string $encoding Q ou B
+	 * @param  string $text     Contenu encodé
+	 * @return string           Texte UTF-8
+	 */
+	public static function decodeEncodedWord($charset, $encoding, $text)
+	{
+		$charset = preg_replace('/\*.*$/', '', (string) $charset);
+		if (strtoupper($encoding) === 'B') {
+			$bytes = base64_decode((string) $text, false);
+		} else {
+			// Encodage « Q » : comme le quoted-printable, mais « _ » vaut une espace.
+			$bytes = quoted_printable_decode(str_replace('_', ' ', (string) $text));
+		}
+		if ($bytes === false) {
+			return (string) $text;
+		}
+
+		return self::toUtf8($bytes, $charset);
 	}
 
 	/**
