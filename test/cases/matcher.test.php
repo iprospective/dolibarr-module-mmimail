@@ -10,7 +10,7 @@
  *          rétroactivité, domaines (RM3328).
  */
 
-global $db, $user;
+global $db, $user, $conf;
 
 $root = dirname(dirname(dirname(__FILE__)));
 require_once $root.'/class/mmimailmatcher.class.php';
@@ -41,8 +41,24 @@ $soc->status = 1;
 // de numérotation : -1 demande la génération automatique, comme le fait l'écran
 // de création.
 $soc->code_client = -1;
+
+// Le test porte sur le rattachement, pas sur la comptabilité de l'instance (RM4226).
+// La base de développement est configurée avec un module de numérotation
+// comptable maison qui n'a jamais été versionné (il n'existe que sur la
+// production) : Societe::create() échouait alors sur
+// « ErrorAccountancyCodeNotDefined » et deux tests restaient rouges en
+// permanence. On impose, EN MÉMOIRE seulement et le temps de la création, le
+// module standard « panicum » du cœur, qui ne demande rien. La base n'est pas
+// touchée.
+$codecomptaBefore = getDolGlobalString('SOCIETE_CODECOMPTA_ADDON');
+$conf->global->SOCIETE_CODECOMPTA_ADDON = 'mod_codecompta_panicum';
 $socId = $soc->create($user);
-MmimailTestRun::ok($socId > 0, 'tiers de test créé'.($socId > 0 ? '' : ' — '.implode(', ', (array) $soc->errors)));
+$conf->global->SOCIETE_CODECOMPTA_ADDON = $codecomptaBefore;
+
+// L'erreur de Dolibarr est souvent dans $error (singulier) et pas dans $errors :
+// n'afficher que le pluriel donnait un message vide (« tiers de test créé — »).
+$why = trim($soc->error.' '.implode(', ', (array) $soc->errors));
+MmimailTestRun::ok($socId > 0, 'tiers de test créé'.($socId > 0 ? '' : ' — '.$why));
 
 $c1 = new Contact($db);
 $c1->lastname = 'Dupont';
