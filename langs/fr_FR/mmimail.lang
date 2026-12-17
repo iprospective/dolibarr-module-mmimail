@@ -154,7 +154,7 @@ MMIMailNotCollected=non collecté
 MMIMailSpecialFoldersNone=Aucun dossier spécial détecté. Utiliser « Tester la connexion » pour les faire reconnaître.
 # RM4098 — domaines déclarés par tiers
 MMIMailDomainsTitle=Domaines de ce tiers
-MMIMailDomainsHelp=Une entreprise peut avoir plusieurs domaines — calyclay.com et calyclay.shop sont la même société. Les déclarer ici permet de rattacher ses emails à cette fiche, et d'indexer ses messages même quand l'adresse exacte n'est pas encore enregistrée comme contact.
+MMIMailDomainsHelp=Une entreprise peut avoir plusieurs domaines — exemple.fr et exemple.shop peuvent être la même société. Les déclarer ici permet de rattacher ses emails à cette fiche, et d'indexer ses messages même quand l'adresse exacte n'est pas encore enregistrée comme contact.
 MMIMailDomainsNone=Aucun domaine déclaré. Le rattachement se fera par les adresses email des contacts.
 MMIMailDomainPlaceholder=exemple.fr
 MMIMailDomainWithSub=sous-domaines inclus
@@ -180,7 +180,6 @@ MMIMailLiveUnknownHelp=Domaines dont aucune adresse n'est rattachée à un tiers
 MMIMailLiveUnknownCounts=%s adresse(s), %s message(s)
 MMIMailLiveDeclare=Déclarer pour ce tiers
 MMIMailNoAccountReadable=Aucune boîte lisible avec vos droits.
-MMIMailFrom=Expéditeur
 # RM3338 — archivage annuel
 MMIMailArchiveTitle=Archivage annuel
 MMIMailArchiveSuggestTitle=Années que l'on peut archiver
