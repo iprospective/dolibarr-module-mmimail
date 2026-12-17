@@ -8,8 +8,8 @@
  * \ingroup mmimail
  * \brief   Domaines déclarés par tiers (RM4098).
  *
- * Une entreprise peut avoir plusieurs domaines : `calyclay.com` et
- * `calyclay.shop` sont la même société. Le rattachement automatique ne savait
+ * Une entreprise peut avoir plusieurs domaines : `example.com` et
+ * `example.net` sont la même société. Le rattachement automatique ne savait
  * deviner qu'un seul domaine — celui de l'adresse portée par la fiche — et
  * seulement quand aucun autre tiers ne la partageait.
  *
