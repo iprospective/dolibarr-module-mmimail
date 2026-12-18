@@ -367,3 +367,4 @@ MMIMailEventCreated=Appointment no. %s created. It points to this email, without
 MMIMailEventDuration=Duration in minutes
 MMIMailUpcomingTitle=Upcoming appointments of this customer
 MMIMailMinutes=min
+MMIMailIncludeSubfolders=Include subfolders

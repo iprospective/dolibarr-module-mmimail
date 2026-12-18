@@ -58,6 +58,8 @@ $allowed = $acl->allowedAccounts($user);
 
 $accountFilter = GETPOSTINT('fk_account');
 $folder = GETPOST('folder', 'alphanohtml');
+// Sous-dossiers inclus par défaut (RM4256) : le paramètre dit l'exception.
+$onlyFolder = GETPOSTINT('onlyfolder') ? 1 : 0;
 $search = GETPOST('search', 'alphanohtml');
 $unread = GETPOSTINT('unread');
 $openId = GETPOSTINT('id');
@@ -85,9 +87,9 @@ $selfUrl = $_SERVER["PHP_SELF"];
  */
 function mmimailWebmailUrl($override = array())
 {
-	global $selfUrl, $accountFilter, $folder, $search, $unread, $openId, $page, $limit;
+	global $selfUrl, $accountFilter, $folder, $onlyFolder, $search, $unread, $openId, $page, $limit;
 
-	$params = array('fk_account' => $accountFilter, 'folder' => $folder,
+	$params = array('fk_account' => $accountFilter, 'folder' => $folder, 'onlyfolder' => $onlyFolder,
 		'search' => $search, 'unread' => $unread, 'id' => $openId,
 		'page' => $page, 'limit' => $limit);
 	foreach ($override as $k => $v) {
@@ -113,9 +115,9 @@ function mmimailWebmailUrl($override = array())
  */
 function mmimailWebmailQueryString()
 {
-	global $accountFilter, $folder, $search, $unread, $openId, $limit;
+	global $accountFilter, $folder, $onlyFolder, $search, $unread, $openId, $limit;
 
-	$params = array('fk_account' => $accountFilter, 'folder' => $folder,
+	$params = array('fk_account' => $accountFilter, 'folder' => $folder, 'onlyfolder' => $onlyFolder,
 		'search' => $search, 'unread' => $unread, 'id' => $openId, 'limit' => $limit);
 	$query = array();
 	foreach ($params as $k => $v) {
@@ -215,14 +217,10 @@ foreach ($tree as $node) {
 	$actif = ($node['path'] === $folder);
 	print '<tr class="oddeven"><td class="nowraponall"'.($actif ? ' style="font-weight:bold"' : '').'>';
 	print str_repeat('&nbsp;&nbsp;&nbsp;', (int) $node['depth']);
-	// Un dossier sans message en propre n'est qu'une branche : on le montre,
-	// mais cliquer dessus n'aurait rien à afficher.
-	if (!empty($node['own'])) {
-		print '<a href="'.mmimailWebmailUrl(array('folder' => $node['path'], 'page' => 0, 'id' => 0)).'">';
-		print dol_escape_htmltag($node['name']).'</a>';
-	} else {
-		print '<span class="opacitymedium">'.dol_escape_htmltag($node['name']).'</span>';
-	}
+	// Tout dossier s'ouvre, même une simple branche (RM4256) : avec ses
+	// sous-dossiers, `Sent` montre ce que son compteur additionne déjà.
+	print '<a href="'.mmimailWebmailUrl(array('folder' => $node['path'], 'page' => 0, 'id' => 0)).'"'.(empty($node['own']) ? ' class="opacitymedium"' : '').'>';
+	print dol_escape_htmltag($node['name']).'</a>';
 	if (!empty($node['unread_tree'])) {
 		print ' <span class="badge badge-status1 badge-status">'.(int) $node['unread_tree'].'</span>';
 	}
@@ -260,6 +258,9 @@ print '<div class="fichehalfright" style="width:77%">';
 print '<form method="GET" action="'.$selfUrl.'">';
 print '<input type="hidden" name="fk_account" value="'.(int) $accountFilter.'">';
 print '<input type="hidden" name="folder" value="'.dol_escape_htmltag($folder).'">';
+if ($onlyFolder) {
+	print '<input type="hidden" name="onlyfolder" value="1">';
+}
 print '<input type="text" class="minwidth300" name="search" value="'.dol_escape_htmltag($search).'" placeholder="'.$langs->trans("MMIMailSearchPlaceholder").'"> ';
 print '<input type="submit" class="button small" value="'.$langs->trans("Search").'">';
 if ($search !== '') {
@@ -268,6 +269,12 @@ if ($search !== '') {
 print ' <a class="button small'.($unread ? ' button-cancel' : '').'" href="'.mmimailWebmailUrl(array('unread' => $unread ? 0 : 1, 'page' => 0)).'">';
 print $langs->trans($unread ? "MMIMailAllMessages" : "MMIMailUnreadOnly").'</a>';
 if ($folder !== '') {
+	// La case navigue d'elle-même : décochée, l'URL porte onlyfolder=1.
+	$avec = mmimailWebmailUrl(array('onlyfolder' => 0, 'page' => 0, 'id' => 0));
+	$sans = mmimailWebmailUrl(array('onlyfolder' => 1, 'page' => 0, 'id' => 0));
+	print ' <label class="nowraponall"><input type="checkbox" id="mmimail_subfolders"'.($onlyFolder ? '' : ' checked')
+		.' onchange="window.location.href = this.checked ? '.dol_escape_htmltag(json_encode($avec)).' : '.dol_escape_htmltag(json_encode($sans)).';"> '
+		.$langs->trans("MMIMailIncludeSubfolders").'</label>';
 	print ' <a class="button small" href="'.mmimailWebmailUrl(array('action' => 'refreshfolder', 'token' => newToken())).'">';
 	print $langs->trans("MMIMailRefreshFolder").'</a>';
 }
@@ -282,6 +289,7 @@ if ($actionMessage !== '') {
 }
 
 $filters = array('fk_account' => $accountFilter, 'folder' => $folder,
+	'subfolders' => ($onlyFolder ? array() : $foldersTool->separators($accountFilter)),
 	'search' => $search, 'unread' => $unread);
 $fromWhere = mmimailListSql($db, $user, $filters);
 
