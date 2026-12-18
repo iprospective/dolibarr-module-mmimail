@@ -10,6 +10,36 @@
  */
 
 /**
+ * Condition SQL « ce dossier », ou « ce dossier et tous ses descendants » (RM4256).
+ *
+ * Un descendant commence par le dossier SUIVI du séparateur de hiérarchie : `Sent`
+ * inclut `Sent/2024`, jamais `Sent Messages` ni `Sentinelle`. Plusieurs boîtes
+ * peuvent avoir des séparateurs différents (`/`, `.`) : on les accepte tous.
+ * Les jokers du LIKE saisis dans un nom de dossier (`%`, `_`) sont neutralisés.
+ *
+ * @param  DoliDB   $db         Base
+ * @param  string   $column     Colonne du dossier, ex. « lf.folder »
+ * @param  string   $folder     Dossier choisi
+ * @param  string[] $separators Séparateurs à suivre ; vide = le dossier seul
+ * @return string               Condition entre parenthèses, sans « AND »
+ */
+function mmimailFolderCondition($db, $column, $folder, $separators = array())
+{
+	$cond = $column." = '".$db->escape($folder)."'";
+	$vus = array();
+	foreach ((array) $separators as $sep) {
+		$sep = (string) $sep;
+		if ($sep === '' || isset($vus[$sep])) {
+			continue;
+		}
+		$vus[$sep] = true;
+		$cond .= " OR ".$column." LIKE '".$db->escape($db->escapeforlike($folder.$sep))."%'";
+	}
+
+	return '('.$cond.')';
+}
+
+/**
  * Requête de base des messages visibles par l'utilisateur.
  *
  * Le filtre de droits est posé ICI, dans le SQL, et pas après coup : c'est la
@@ -51,7 +81,10 @@ function mmimailListSql($db, User $user, $filters = array())
 		$loc[] = " AND lf.fk_account = ".(int) $filters['fk_account'];
 	}
 	if (!empty($filters['folder'])) {
-		$loc[] = " AND lf.folder = '".$db->escape($filters['folder'])."'";
+		// Avec ses sous-dossiers (RM4256) : `Sent` montre aussi `Sent/2024`, comme
+		// son compteur dans l'arbre les additionne déjà.
+		$seps = !empty($filters['subfolders']) ? (array) $filters['subfolders'] : array();
+		$loc[] = " AND ".mmimailFolderCondition($db, 'lf.folder', (string) $filters['folder'], $seps);
 	}
 	if (!empty($filters['unread'])) {
 		$loc[] = " AND lf.flag_seen = 0";

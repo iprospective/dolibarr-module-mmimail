@@ -262,6 +262,29 @@ class MmimailFolders
 	}
 
 	/**
+	 * Tous les séparateurs de hiérarchie en usage (RM4256) : sur « toutes les boîtes »,
+	 * une boîte en `/` et une en `.` coexistent, et un dossier doit retrouver ses
+	 * sous-dossiers dans les deux.
+	 *
+	 * @param  int $fk_account Compte, ou 0 pour tous
+	 * @return string[]        Séparateurs, `/` par défaut
+	 */
+	public function separators($fk_account = 0)
+	{
+		$sql = "SELECT DISTINCT hierarchy_delimiter d FROM ".MAIN_DB_PREFIX."mmimail_account";
+		$sql .= ((int) $fk_account > 0 ? " WHERE rowid = ".(int) $fk_account : "");
+		$out = array();
+		$resql = $this->db->query($sql);
+		while ($resql && ($obj = $this->db->fetch_object($resql))) {
+			if ((string) $obj->d !== '') {
+				$out[] = (string) $obj->d;
+			}
+		}
+
+		return empty($out) ? array('/') : array_values(array_unique($out));
+	}
+
+	/**
 	 * Séparateur de hiérarchie d'un compte (celui que le serveur a annoncé).
 	 *
 	 * @param  int $fk_account Compte, ou 0

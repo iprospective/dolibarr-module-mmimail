@@ -376,3 +376,4 @@ MMIMailViewSource=Affichage d'un message
 MMIMailViewSourceHelp=D'où vient le corps affiché quand on ouvre un message. Un bouton permet toujours de basculer pour le message ouvert.
 MMIMailViewSourceImap=Le message d'origine, relu sur le serveur
 MMIMailViewSourceIndexed=Le texte indexé (sans mise en forme)
+MMIMailIncludeSubfolders=Inclure les sous-dossiers
