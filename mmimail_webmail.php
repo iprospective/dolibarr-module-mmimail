@@ -253,7 +253,7 @@ print '</div>';
 
 // ──────────────────── zone 2 : la liste du dossier courant ──────────────────
 
-print '<div class="fichehalfright" style="width:77%">';
+print '<div class="fichehalfright" style="width:77%" id="mmimail-list">';
 
 print '<form method="GET" action="'.$selfUrl.'">';
 print '<input type="hidden" name="fk_account" value="'.(int) $accountFilter.'">';
@@ -324,7 +324,8 @@ while ($resql && ($obj = $db->fetch_object($resql))) {
 		'staff'     => mmimailStaffLink($db, $sides['staff']),
 		'subject'   => dol_escape_htmltag((string) $obj->subject),
 		'excerpt'   => '',
-		'url'       => mmimailWebmailUrl(array('id' => (int) $obj->rowid)),
+		// L'ancre amène la page sur le message ouvert, affiché sous la liste (RM4257).
+		'url'       => mmimailWebmailUrl(array('id' => (int) $obj->rowid)).'#mmimail-open',
 		'badges'    => (!empty($obj->has_attachments) ? '<span title="'.$langs->trans("MMIMailHasAttachment").'">📎</span>' : ''),
 		'links'     => mmimailLinksToHtml($db, (int) $obj->rowid, 3),
 		'location'  => '',
@@ -356,11 +357,11 @@ if ($openId > 0) {
 
 	if ($message) {
 		print '<br>';
-		print '<div class="tabBar">';
+		print '<div class="tabBar" id="mmimail-open">';
 		print '<div class="titre inline-block">';
 		print dol_escape_htmltag((string) ($message->subject !== '' ? $message->subject : $langs->trans("MMIMailNoSubject")));
 		print '</div>';
-		print ' <a class="button small" href="'.mmimailWebmailUrl(array('id' => 0)).'">'.$langs->trans("Close").'</a>';
+		print ' <a class="button small" href="'.mmimailWebmailUrl(array('id' => 0)).'#mmimail-list">'.$langs->trans("Close").'</a>';
 		print ' <a class="button small" href="'.dol_buildpath('/mmimail/mmimail_view.php', 1).'?id='.(int) $openId.'">';
 		print $langs->trans("MMIMailOpenFullView").'</a>';
 
@@ -456,6 +457,10 @@ if ($openId > 0) {
 		}
 		print '</div>';
 		print '</div>';
+		// Après une action (lu, drapeau, déplacement), la page revient sans ancre :
+		// on l'amène quand même sur le message ouvert (RM4257).
+		print '<script>(function () { var m = document.getElementById("mmimail-open");'
+			.' if (m && window.location.hash !== "#mmimail-open") { m.scrollIntoView(); } })();</script>';
 	}
 }
 
