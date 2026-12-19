@@ -304,6 +304,10 @@ if (!empty($attachments)) {
 		print '<td class="right">';
 		if ($location !== null && $att->part_id !== '') {
 			$dl = dol_buildpath('/mmimail/mmimail_attachment.php', 1).'?id='.$id.'&attid='.$att->rowid.'&token='.newToken();
+			// Type sûr : bouton « Afficher » en plus du téléchargement (RM4258).
+			if (MmimailAttachmentView::canonicalType((string) $att->mimetype, (string) $att->filename) !== '') {
+				print '<a class="butAction small" href="'.$dl.'&inline=1" target="_blank" rel="noopener">'.$langs->trans("MMIMailAttachmentShowShort").'</a>';
+			}
 			print '<a class="butAction small" href="'.$dl.'">'.$langs->trans("Download").'</a>';
 		}
 		print '</td></tr>';

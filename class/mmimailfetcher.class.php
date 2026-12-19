@@ -195,7 +195,7 @@ class MmimailFetcher
 	 * @param  bool   $allowRelocate Chercher le message ailleurs s'il a bougé
 	 * @return int                   1 si envoyé, -1 sinon (erreur dans $this->error)
 	 */
-	public function streamAttachment($location, $partId, $filename, $mimetype, $allowRelocate = true)
+	public function streamAttachment($location, $partId, $filename, $mimetype, $allowRelocate = true, $inline = false)
 	{
 		$conn = $this->open($location);
 		if ($conn === null) {
@@ -224,7 +224,7 @@ class MmimailFetcher
 				return -1;
 			}
 
-			return $this->streamAttachment($relocated, $partId, $filename, $mimetype, false);
+			return $this->streamAttachment($relocated, $partId, $filename, $mimetype, false, $inline);
 		}
 		$encoding = '';
 		if (!empty($structure)) {
@@ -245,9 +245,25 @@ class MmimailFetcher
 		}
 		$content = MmimailBodystructure::decodePart($raw, $encoding);
 
+		$safeName = dol_sanitizeFileName($filename !== '' ? $filename : 'piece-jointe');
+		// Affichage demandé (RM4258) : seulement si le type est sûr ET que le
+		// contenu le confirme ; sinon on retombe sur le téléchargement.
+		if ($inline) {
+			dol_include_once('/mmimail/class/mmimailattachmentview.class.php');
+			$canonical = MmimailAttachmentView::inlineType($mimetype, $filename, $content);
+			if ($canonical !== '') {
+				foreach (MmimailAttachmentView::inlineHeaders($canonical, $safeName, $content) as $h) {
+					header($h);
+				}
+				header('Content-Length: '.strlen($content));
+				echo $content;
+
+				return 1;
+			}
+		}
+
 		// Le type est repris tel quel du message : on force le téléchargement
 		// plutôt que l'affichage, pour ne pas exécuter un contenu piégé.
-		$safeName = dol_sanitizeFileName($filename !== '' ? $filename : 'piece-jointe');
 		top_httphead($mimetype !== '' ? $mimetype : 'application/octet-stream');
 		header('Content-Disposition: attachment; filename="'.$safeName.'"');
 		header('Content-Length: '.strlen($content));
