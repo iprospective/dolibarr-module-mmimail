@@ -50,3 +50,28 @@ MmimailTestRun::ok(strpos($page, 'MMIMailMessageNotFound') !== false
 MmimailTestRun::ok(strpos($page, '#mmimail-open') === false && strpos($page, 'scrollIntoView') === false,
 	'plus d\'ancre ni de défilement forcé vers le bas');
 MmimailTestRun::ok(strpos($page, "mmimailWebmailUrl(array('id' => (int) \$obj->rowid))") !== false, 'une ligne ouvre son message');
+
+MmimailTestRun::group('Webmail : le résultat d\'une action se voit, email ouvert');
+
+// Retour de Mathieu : « marquer non lu » ne changeait rien. La boîte était en
+// lecture seule et le refus s'affichait dans la liste, masquée par l'email ouvert.
+$z3 = strpos($page, 'zone 3 : le message ouvert');
+$liste = substr($page, 0, $z3);
+$ouvert = substr($page, $z3);
+MmimailTestRun::ok(strpos($liste, "if (\$actionMessage !== '' && \$openId <= 0) {") !== false,
+	'dans la liste, le résultat ne s\'affiche que si aucun email n\'est ouvert');
+$m = strpos($ouvert, "if (\$actionMessage !== '') {");
+$t = strpos($ouvert, 'id="mmimail-open"');
+MmimailTestRun::ok($m !== false && $t !== false && $m < $t, 'email ouvert : le résultat s\'affiche au-dessus de l\'email');
+
+MmimailTestRun::group('Webmail : boîte en lecture seule');
+
+$ro = strpos($ouvert, '!$compteLu->allowsWrite()');
+$rw = strpos($ouvert, "'action' => 'setflag'");
+MmimailTestRun::ok($ro !== false && $rw !== false && $ro < $rw, 'la lecture seule est testée AVANT de proposer les actions');
+$fin = strpos($ouvert, '} elseif ($loc !== null && $peutAgir) {');
+$bloc = ($ro !== false && $fin !== false) ? substr($ouvert, $ro, $fin - $ro) : '';
+MmimailTestRun::ok(strpos($bloc, 'cursor:not-allowed') !== false && strpos($bloc, "'action' =>") === false,
+	'en lecture seule : boutons grisés, sans aucun lien d\'action');
+MmimailTestRun::ok(strpos($bloc, "MMIMailReadOnlyBox") !== false && strpos($bloc, 'MMIMailReadOnlyBoxHint') !== false,
+	'et l\'explication est donnée');

@@ -375,3 +375,5 @@ MMIMailEventDone=Done
 MMIMailHasEvent=An agenda event was created from this message
 MMIMailBackToList=Back to the list
 MMIMailMessageNotFound=This message is no longer in the index.
+MMIMailReadOnlyBox=Read-only mailbox: no action on the server.
+MMIMailReadOnlyBoxHint=This mailbox is read-only. To mark, move or delete, an administrator ticks “allow writing” on the account card.
