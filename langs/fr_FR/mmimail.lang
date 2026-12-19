@@ -377,3 +377,5 @@ MMIMailViewSourceHelp=D'où vient le corps affiché quand on ouvre un message. U
 MMIMailViewSourceImap=Le message d'origine, relu sur le serveur
 MMIMailViewSourceIndexed=Le texte indexé (sans mise en forme)
 MMIMailIncludeSubfolders=Inclure les sous-dossiers
+MMIMailAttachmentShow=Afficher dans un nouvel onglet
+MMIMailAttachmentShowShort=Afficher

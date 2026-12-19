@@ -6,7 +6,7 @@
 /**
  * \file    htdocs/custom/mmimail/mmimail_attachment.php
  * \ingroup mmimail
- * \brief   Téléchargement d'une pièce jointe, relue sur le serveur IMAP au
+ * \brief   Téléchargement ou affichage (RM4258) d'une pièce jointe, relue sur le serveur IMAP au
  *          moment de la demande — jamais stockée dans Dolibarr (RM3332).
  */
 
@@ -42,7 +42,8 @@ if ($location === null) {
 }
 
 $fetcher = new MmimailFetcher($db);
-if ($fetcher->streamAttachment($location, $att->part_id, $att->filename, $att->mimetype) < 0) {
+// inline=1 : afficher dans le navigateur si c'est sûr (RM4258), sinon télécharger.
+if ($fetcher->streamAttachment($location, $att->part_id, $att->filename, $att->mimetype, true, GETPOSTINT('inline') ? true : false) < 0) {
 	top_httphead('text/plain');
 	print $fetcher->error;
 }

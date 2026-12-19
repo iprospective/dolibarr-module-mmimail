@@ -368,3 +368,5 @@ MMIMailEventDuration=Duration in minutes
 MMIMailUpcomingTitle=Upcoming appointments of this customer
 MMIMailMinutes=min
 MMIMailIncludeSubfolders=Include subfolders
+MMIMailAttachmentShow=Show in a new tab
+MMIMailAttachmentShowShort=Show

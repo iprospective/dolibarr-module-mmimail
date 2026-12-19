@@ -9,6 +9,8 @@
  * \brief   Affichage des emails : liste, rattachements, liens (RM3332).
  */
 
+require_once dirname(dirname(__FILE__)).'/class/mmimailattachmentview.class.php';
+
 /**
  * Condition SQL « ce dossier », ou « ce dossier et tous ses descendants » (RM4256).
  *
@@ -304,7 +306,17 @@ function mmimailAttachmentsHtml($db, $fk_message, $downloadable = true)
 		if ($downloadable && (string) $att->part_id !== '') {
 			$url = dol_buildpath('/mmimail/mmimail_attachment.php', 1)
 				.'?id='.(int) $fk_message.'&attid='.(int) $att->rowid.'&token='.newToken();
-			$lignes[] = '<a href="'.$url.'">📎 '.$nom.'</a>'.$taille;
+			// Type sûr : le nom ouvre l'affichage dans un nouvel onglet, et un lien
+			// à part garde le téléchargement (RM4258). Le serveur recontrôle le
+			// contenu : un fichier qui ment sur son type sera téléchargé.
+			if (MmimailAttachmentView::canonicalType((string) $att->mimetype, (string) $att->filename) !== '') {
+				$lignes[] = '<a href="'.$url.'&inline=1" target="_blank" rel="noopener" title="'
+					.dol_escape_htmltag($langs->trans("MMIMailAttachmentShow")).'">📎 '.$nom.'</a>'.$taille
+					.' <a href="'.$url.'" title="'.dol_escape_htmltag($langs->trans("Download")).'">'
+					.img_picto($langs->trans("Download"), 'download').'</a>';
+			} else {
+				$lignes[] = '<a href="'.$url.'">📎 '.$nom.'</a>'.$taille;
+			}
 		} else {
 			// Pas de lien : dire pourquoi plutôt que d'afficher un nom inerte.
 			$lignes[] = '<span title="'.dol_escape_htmltag($langs->trans("MMIMailNoLocationNotice")).'">📎 '
