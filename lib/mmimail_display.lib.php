@@ -309,8 +309,12 @@ function mmimailAttachmentsHtml($db, $fk_message, $downloadable = true)
 			// Type sûr : le nom ouvre l'affichage dans un nouvel onglet, et un lien
 			// à part garde le téléchargement (RM4258). Le serveur recontrôle le
 			// contenu : un fichier qui ment sur son type sera téléchargé.
-			if (MmimailAttachmentView::canonicalType((string) $att->mimetype, (string) $att->filename) !== '') {
-				$lignes[] = '<a href="'.$url.'&inline=1" target="_blank" rel="noopener" title="'
+			$canon = MmimailAttachmentView::canonicalType((string) $att->mimetype, (string) $att->filename);
+			if ($canon !== '') {
+				// La modale (RM4263) prend le lien en charge ; sans script, il ouvre
+				// toujours un nouvel onglet.
+				$lignes[] = '<a href="'.$url.'&inline=1" target="_blank" rel="noopener"'
+					.mmimailAttachmentViewAttrs($url, (string) $att->filename, $canon, (int) $fk_message).' title="'
 					.dol_escape_htmltag($langs->trans("MMIMailAttachmentShow")).'">📎 '.$nom.'</a>'.$taille
 					.' <a href="'.$url.'" title="'.dol_escape_htmltag($langs->trans("Download")).'">'
 					.img_picto($langs->trans("Download"), 'download').'</a>';
@@ -327,7 +331,116 @@ function mmimailAttachmentsHtml($db, $fk_message, $downloadable = true)
 		return '';
 	}
 
-	return implode('<br>', $lignes);
+	return implode('<br>', $lignes).mmimailAttachmentModal();
+}
+
+/**
+ * Attributs qui confient un lien de pièce jointe à la modale (RM4263).
+ *
+ * @param  string $url       URL de téléchargement (sans inline)
+ * @param  string $filename  Nom affiché
+ * @param  string $canonical Type canonique contrôlé (MmimailAttachmentView)
+ * @param  int    $group     Groupe de défilement : l'email
+ * @return string            Attributs HTML, précédés d'une espace
+ */
+function mmimailAttachmentViewAttrs($url, $filename, $canonical, $group)
+{
+	$kind = (strpos($canonical, 'image/') === 0) ? 'image' : ($canonical === 'application/pdf' ? 'pdf' : 'text');
+
+	return ' class="mmimail-att-view" data-group="'.((int) $group).'" data-kind="'.$kind.'"'
+		.' data-name="'.dol_escape_htmltag($filename).'"'
+		.' data-src="'.dol_escape_htmltag($url.'&inline=1').'" data-download="'.dol_escape_htmltag($url).'"';
+}
+
+/**
+ * La fenêtre modale des pièces jointes : HTML, style et script, une seule fois
+ * par page (RM4263).
+ *
+ * Elle prend en charge tout lien `.mmimail-att-view` : ouvre la pièce cliquée,
+ * passe aux autres pièces affichables du même email (boutons, ← →), se ferme
+ * par Échap, le bouton ou un clic hors du contenu. Image affichée telle quelle,
+ * PDF et texte dans un cadre. Sans script, rien ne change : le lien ouvre un
+ * nouvel onglet.
+ *
+ * @return string HTML, '' si déjà fourni dans la page
+ */
+function mmimailAttachmentModal()
+{
+	global $langs;
+	static $deja = false;
+	if ($deja) {
+		return '';
+	}
+	$deja = true;
+
+	$t = array(
+		'prev' => $langs->trans('Previous'), 'next' => $langs->trans('Next'),
+		'close' => $langs->trans('Close'), 'download' => $langs->trans('Download'),
+		'broken' => $langs->trans('MMIMailAttachmentPreviewFailed'),
+	);
+	$h = function ($k) use ($t) {
+		return dol_escape_htmltag($t[$k]);
+	};
+
+	$html = '<div id="mmimail-att-modal" role="dialog" aria-modal="true" style="display:none">'
+		.'<div class="mmimail-att-box">'
+		.'<div class="mmimail-att-bar">'
+		.'<button type="button" class="button small" data-act="prev" title="'.$h('prev').' (←)">&larr;</button>'
+		.' <span class="mmimail-att-pos"></span> '
+		.'<button type="button" class="button small" data-act="next" title="'.$h('next').' (→)">&rarr;</button>'
+		.' <strong class="mmimail-att-name"></strong>'
+		.'<span class="mmimail-att-tools">'
+		.'<a class="button small" data-act="download" href="#">'.$h('download').'</a>'
+		.' <button type="button" class="button small" data-act="close" title="'.$h('close').' (Échap)">&times;</button>'
+		.'</span></div>'
+		.'<div class="mmimail-att-stage"></div>'
+		.'</div></div>';
+	$html .= '<style>'
+		.'#mmimail-att-modal{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center}'
+		.'#mmimail-att-modal .mmimail-att-box{background:#fff;width:92vw;height:90vh;display:flex;flex-direction:column;border-radius:4px;overflow:hidden}'
+		.'#mmimail-att-modal .mmimail-att-bar{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid #ddd}'
+		.'#mmimail-att-modal .mmimail-att-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}'
+		.'#mmimail-att-modal .mmimail-att-stage{flex:1;display:flex;align-items:center;justify-content:center;background:#f4f4f4;min-height:0}'
+		.'#mmimail-att-modal .mmimail-att-stage img{max-width:100%;max-height:100%;object-fit:contain}'
+		.'#mmimail-att-modal .mmimail-att-stage iframe{width:100%;height:100%;border:0;background:#fff}'
+		.'</style>';
+	$html .= '<script>(function () {'
+		.'var modal = document.getElementById("mmimail-att-modal"), stage = modal.querySelector(".mmimail-att-stage"), liste = [], i = 0;'
+		.'var broken = '.json_encode($t['broken']).';'
+		.'function montrer() {'
+		.' var a = liste[i]; stage.innerHTML = "";'
+		.' var el;'
+		.' if (a.dataset.kind === "image") { el = document.createElement("img"); el.alt = a.dataset.name;'
+		.'  el.onerror = function () { stage.textContent = broken; }; }'
+		.' else { el = document.createElement("iframe"); el.title = a.dataset.name; }'
+		.' el.src = a.dataset.src; stage.appendChild(el);'
+		.' modal.querySelector(".mmimail-att-name").textContent = a.dataset.name;'
+		.' modal.querySelector(".mmimail-att-pos").textContent = (i + 1) + " / " + liste.length;'
+		.' modal.querySelector("[data-act=download]").href = a.dataset.download;'
+		.' var seul = liste.length < 2;'
+		.' modal.querySelector("[data-act=prev]").disabled = seul; modal.querySelector("[data-act=next]").disabled = seul;'
+		.'}'
+		.'function ouvrir(a) {'
+		.' liste = Array.prototype.slice.call(document.querySelectorAll(".mmimail-att-view[data-group=\"" + a.dataset.group + "\"]"));'
+		.' i = Math.max(0, liste.indexOf(a)); modal.style.display = "flex"; montrer();'
+		.'}'
+		.'function fermer() { modal.style.display = "none"; stage.innerHTML = ""; }'
+		.'function aller(d) { if (liste.length > 1) { i = (i + d + liste.length) % liste.length; montrer(); } }'
+		.'document.addEventListener("click", function (e) {'
+		.' var a = e.target.closest ? e.target.closest(".mmimail-att-view") : null;'
+		.' if (a) { e.preventDefault(); ouvrir(a); return; }'
+		.' if (modal.style.display === "none") { return; }'
+		.' var b = e.target.closest ? e.target.closest("[data-act]") : null;'
+		.' if (b && b.dataset.act === "prev") { aller(-1); } else if (b && b.dataset.act === "next") { aller(1); }'
+		.' else if (b && b.dataset.act === "close") { fermer(); } else if (e.target === modal) { fermer(); }'
+		.'});'
+		.'document.addEventListener("keydown", function (e) {'
+		.' if (modal.style.display === "none") { return; }'
+		.' if (e.key === "Escape") { fermer(); } else if (e.key === "ArrowLeft") { aller(-1); } else if (e.key === "ArrowRight") { aller(1); }'
+		.'});'
+		.'})();</script>';
+
+	return $html;
 }
 
 /**

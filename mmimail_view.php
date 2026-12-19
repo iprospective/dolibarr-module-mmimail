@@ -313,13 +313,19 @@ if (!empty($attachments)) {
 			$dl = dol_buildpath('/mmimail/mmimail_attachment.php', 1).'?id='.$id.'&attid='.$att->rowid.'&token='.newToken();
 			// Type sûr : bouton « Afficher » en plus du téléchargement (RM4258).
 			if (MmimailAttachmentView::canonicalType((string) $att->mimetype, (string) $att->filename) !== '') {
-				print '<a class="butAction small" href="'.$dl.'&inline=1" target="_blank" rel="noopener">'.$langs->trans("MMIMailAttachmentShowShort").'</a>';
+				// La modale (RM4263) : le bouton porte les attributs, la classe d'affichage s'y ajoute.
+				$canonVue = MmimailAttachmentView::canonicalType((string) $att->mimetype, (string) $att->filename);
+				print '<a href="'.$dl.'&inline=1" target="_blank" rel="noopener"'
+					.str_replace('class="mmimail-att-view"', 'class="butAction small mmimail-att-view"',
+						mmimailAttachmentViewAttrs($dl, (string) $att->filename, $canonVue, (int) $id))
+					.'>'.$langs->trans("MMIMailAttachmentShowShort").'</a>';
 			}
 			print '<a class="butAction small" href="'.$dl.'">'.$langs->trans("Download").'</a>';
 		}
 		print '</td></tr>';
 	}
 	print '</table>';
+	print mmimailAttachmentModal();
 }
 
 // --- Fil de discussion
