@@ -6,30 +6,47 @@
 /**
  * \file    htdocs/custom/mmimail/test/cases/webmailopen.test.php
  * \ingroup mmimail
- * \brief   Le message cliqué dans le webmail est mis sous les yeux (RM4257).
+ * \brief   Le message ouvert prend la place de la liste (RM4257).
  *
- * Le message ouvert s'affiche sous la liste, après ses 50 lignes. La page
- * revenant en haut, un clic semblait ne rien faire.
+ * Affiché sous la liste de 50 lignes, le message ouvert passait inaperçu. Retour
+ * de Mathieu : le message doit prendre la place de la liste, et un bouton faire
+ * l'opération inverse.
  *
  * Ce qui est protégé :
- *   1. le lien d'une ligne vise l'ancre du message ouvert ;
- *   2. le bloc du message porte cette ancre ;
- *   3. après une action (page revenue sans ancre), la page défile quand même jusqu'au message ;
- *   4. « Fermer » ramène à la liste.
+ *   1. un message ouvert masque la liste ; sans message ouvert, elle est visible ;
+ *   2. la liste reste dans la page : le retour est instantané, mêmes dossier, page, filtres ;
+ *   3. « Retour à la liste » masque le message, rend la liste et remet l'URL de la liste,
+ *      sans recharger — et, sans script, son lien recharge la liste ;
+ *   4. un message introuvable rend la liste au lieu d'une page vide ;
+ *   5. plus de placement sous la liste (ancre, défilement forcé).
  */
 
 $root = dirname(dirname(dirname(__FILE__)));
 $page = file_get_contents($root.'/mmimail_webmail.php');
 
-MmimailTestRun::group('Webmail : le message ouvert est visible');
+MmimailTestRun::group('Webmail : le message prend la place de la liste');
 
-MmimailTestRun::ok(strpos($page, "mmimailWebmailUrl(array('id' => (int) \$obj->rowid)).'#mmimail-open'") !== false,
-	'le lien d\'une ligne vise l\'ancre du message ouvert');
-MmimailTestRun::same(1, substr_count($page, 'id="mmimail-open"'), 'le bloc du message porte l\'ancre, une seule fois');
-MmimailTestRun::ok(strpos($page, 'getElementById("mmimail-open")') !== false && strpos($page, 'scrollIntoView()') !== false,
-	'sans ancre dans l\'URL (après une action), la page défile jusqu\'au message');
-MmimailTestRun::ok(strpos($page, "mmimailWebmailUrl(array('id' => 0)).'#mmimail-list\">'") !== false && strpos($page, 'id="mmimail-list"') !== false,
-	'« Fermer » ramène à la liste');
-// L'ancre ne doit pas se glisser dans les paramètres : elle suit l'URL, jamais
-// une valeur de la query string (qui casserait la pagination).
-MmimailTestRun::ok(strpos($page, "'#mmimail-open', 'page'") === false, 'l\'ancre n\'entre pas dans les paramètres de l\'URL');
+MmimailTestRun::ok(strpos($page, "print '<div id=\"mmimail-list\"'.(\$openId > 0 ? ' style=\"display:none\"' : '').'>';") !== false,
+	'un message ouvert masque la liste, sinon elle est visible');
+$i = strpos($page, 'MmiExchanges::render($rows');
+$j = strpos($page, "print '</div>'; // #mmimail-list");
+$k = strpos($page, 'zone 3 : le message ouvert');
+MmimailTestRun::ok($i !== false && $j !== false && $k !== false && $i < $j && $j < $k,
+	'la liste entière (barre d\'outils, liste, pagination) est dans le bloc masqué, le message après');
+MmimailTestRun::same(1, substr_count($page, 'id="mmimail-open"'), 'le message a son bloc, une seule fois');
+
+$b = strpos($page, 'id="mmimail-back"');
+MmimailTestRun::ok($b !== false, 'un bouton « Retour à la liste »');
+$onclick = $b !== false ? substr($page, $b, 900) : '';
+MmimailTestRun::ok(strpos($onclick, 'getElementById("mmimail-open").style.display = "none"') !== false
+	&& strpos($onclick, 'getElementById("mmimail-list").style.display = ""') !== false, 'il masque le message et rend la liste');
+MmimailTestRun::ok(strpos($onclick, 'history.replaceState') !== false && strpos($onclick, 'return false') !== false,
+	'sans rechargement, et l\'URL redevient celle de la liste');
+MmimailTestRun::ok(strpos($page, "\$urlListe = mmimailWebmailUrl(array('id' => 0));") !== false && strpos($page, "href=\"'.\$urlListe.'\"") !== false,
+	'sans script, le lien recharge la liste (mêmes dossier, page, filtres)');
+MmimailTestRun::ok(strpos($page, 'MMIMailMessageNotFound') !== false
+	&& strpos($page, 'document.getElementById("mmimail-list").style.display = "";</script>') !== false,
+	'un message introuvable rend la liste');
+MmimailTestRun::ok(strpos($page, '#mmimail-open') === false && strpos($page, 'scrollIntoView') === false,
+	'plus d\'ancre ni de défilement forcé vers le bas');
+MmimailTestRun::ok(strpos($page, "mmimailWebmailUrl(array('id' => (int) \$obj->rowid))") !== false, 'une ligne ouvre son message');

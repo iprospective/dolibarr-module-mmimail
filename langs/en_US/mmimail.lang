@@ -373,3 +373,5 @@ MMIMailAttachmentShowShort=Show
 MMIMailEventsFromMessage=Events created from this message
 MMIMailEventDone=Done
 MMIMailHasEvent=An agenda event was created from this message
+MMIMailBackToList=Back to the list
+MMIMailMessageNotFound=This message is no longer in the index.
