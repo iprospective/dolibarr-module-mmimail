@@ -382,3 +382,5 @@ MMIMailAttachmentShowShort=Afficher
 MMIMailEventsFromMessage=Événements créés depuis ce message
 MMIMailEventDone=Fait
 MMIMailHasEvent=Un événement d'agenda a été créé depuis ce message
+MMIMailBackToList=Retour à la liste
+MMIMailMessageNotFound=Ce message n'existe plus dans l'index.

@@ -253,7 +253,11 @@ print '</div>';
 
 // ──────────────────── zone 2 : la liste du dossier courant ──────────────────
 
-print '<div class="fichehalfright" style="width:77%" id="mmimail-list">';
+print '<div class="fichehalfright" style="width:77%">';
+// La liste et le message ouvert occupent la MÊME place (RM4257) : un message
+// ouvert masque la liste, « Retour à la liste » fait l'inverse sans recharger —
+// même dossier, même page, mêmes filtres, la liste étant déjà là.
+print '<div id="mmimail-list"'.($openId > 0 ? ' style="display:none"' : '').'>';
 
 print '<form method="GET" action="'.$selfUrl.'">';
 print '<input type="hidden" name="fk_account" value="'.(int) $accountFilter.'">';
@@ -336,7 +340,7 @@ foreach ($lignesPage as $obj) {
 		'subject'   => dol_escape_htmltag((string) $obj->subject),
 		'excerpt'   => '',
 		// L'ancre amène la page sur le message ouvert, affiché sous la liste (RM4257).
-		'url'       => mmimailWebmailUrl(array('id' => (int) $obj->rowid)).'#mmimail-open',
+		'url'       => mmimailWebmailUrl(array('id' => (int) $obj->rowid)),
 		'badges'    => (!empty($obj->has_attachments) ? '<span title="'.$langs->trans("MMIMailHasAttachment").'">📎</span>' : '')
 			.(!empty($avecEvenement[(int) $obj->rowid]) ? ' <span title="'.dol_escape_htmltag($langs->trans("MMIMailHasEvent")).'">📅</span>' : ''),
 		'links'     => mmimailLinksToHtml($db, (int) $obj->rowid, 3),
@@ -349,6 +353,7 @@ print MmiExchanges::render($rows, array(
 	'columns' => array('date', 'way', 'peer', 'staff', 'subject', 'links', 'size'),
 	'empty'   => $langs->trans("MMIMailNoMessage"),
 ));
+print '</div>'; // #mmimail-list
 
 // ─────────────────────── zone 3 : le message ouvert ─────────────────────────
 
@@ -367,13 +372,26 @@ if ($openId > 0) {
 	$resOne = $db->query($sqlOne);
 	$message = ($resOne ? $db->fetch_object($resOne) : null);
 
+	if (!$message) {
+		// Message disparu entre-temps : on rend la liste plutôt qu'une page vide.
+		print '<div class="warning">'.$langs->trans("MMIMailMessageNotFound").'</div>';
+		print '<script>document.getElementById("mmimail-list").style.display = "";</script>';
+	}
 	if ($message) {
-		print '<br>';
 		print '<div class="tabBar" id="mmimail-open">';
+		// Sans recharger : masquer le message, rendre la liste, et remettre l'URL de
+		// la liste (le bouton Précédent du navigateur reste cohérent). Sans script,
+		// le lien recharge la liste : même résultat.
+		$urlListe = mmimailWebmailUrl(array('id' => 0));
+		print '<a class="button small" id="mmimail-back" href="'.$urlListe.'" onclick="'
+			.dol_escape_htmltag('document.getElementById("mmimail-open").style.display = "none";'
+			.' document.getElementById("mmimail-list").style.display = "";'
+			.' if (window.history && history.replaceState) { history.replaceState(null, "", '.json_encode($urlListe).'); }'
+			.' window.scrollTo(0, 0); return false;').'">'
+			.'&larr; '.$langs->trans("MMIMailBackToList").'</a> ';
 		print '<div class="titre inline-block">';
 		print dol_escape_htmltag((string) ($message->subject !== '' ? $message->subject : $langs->trans("MMIMailNoSubject")));
 		print '</div>';
-		print ' <a class="button small" href="'.mmimailWebmailUrl(array('id' => 0)).'#mmimail-list">'.$langs->trans("Close").'</a>';
 		print ' <a class="button small" href="'.dol_buildpath('/mmimail/mmimail_view.php', 1).'?id='.(int) $openId.'">';
 		print $langs->trans("MMIMailOpenFullView").'</a>';
 
@@ -474,10 +492,6 @@ if ($openId > 0) {
 		}
 		print '</div>';
 		print '</div>';
-		// Après une action (lu, drapeau, déplacement), la page revient sans ancre :
-		// on l'amène quand même sur le message ouvert (RM4257).
-		print '<script>(function () { var m = document.getElementById("mmimail-open");'
-			.' if (m && window.location.hash !== "#mmimail-open") { m.scrollIntoView(); } })();</script>';
 	}
 }
 
