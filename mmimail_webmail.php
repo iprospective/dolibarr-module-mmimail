@@ -287,7 +287,9 @@ print '</form>';
 if ($refreshMessage !== '') {
 	print '<div class="info">'.$refreshMessage.'</div>';
 }
-if ($actionMessage !== '') {
+// Le résultat d'une action est montré avec l'email ouvert quand il y en a un :
+// la liste est alors masquée, et le message y passerait inaperçu (RM4257).
+if ($actionMessage !== '' && $openId <= 0) {
 	print '<div class="'.($actionErreur ? 'error' : 'info').'">'
 		.dol_escape_htmltag($actionMessage).'</div>';
 }
@@ -378,6 +380,10 @@ if ($openId > 0) {
 		print '<script>document.getElementById("mmimail-list").style.display = "";</script>';
 	}
 	if ($message) {
+		if ($actionMessage !== '') {
+			print '<div class="'.($actionErreur ? 'error' : 'info').'">'
+				.dol_escape_htmltag($actionMessage).'</div>';
+		}
 		print '<div class="tabBar" id="mmimail-open">';
 		// Sans recharger : masquer le message, rendre la liste, et remettre l'URL de
 		// la liste (le bouton Précédent du navigateur reste cohérent). Sans script,
@@ -400,7 +406,25 @@ if ($openId > 0) {
 		// « le message » ne voudrait rien dire.
 		$loc = $acl->readableLocation($user, (int) $openId);
 		$peutAgir = (!empty($user->rights->mmimail->webmail->use) || !empty($user->admin));
-		if ($loc !== null && $peutAgir) {
+		$compteLu = null;
+		if ($loc !== null) {
+			$compteLu = new MmimailAccount($db);
+			if ($compteLu->fetch((int) (is_object($loc) ? $loc->fk_account : $loc['fk_account'])) <= 0) {
+				$compteLu = null;
+			}
+		}
+		if ($loc !== null && $peutAgir && $compteLu !== null && !$compteLu->allowsWrite()) {
+			// Lecture seule (réglage par défaut) : le serveur refuserait toute action.
+			// On le dit d'emblée, boutons grisés, plutôt que de laisser cliquer pour
+			// rien (RM4257).
+			$pourquoi = dol_escape_htmltag($langs->trans('MMIMailReadOnlyBoxHint'));
+			$estLuRo = (int) (is_object($loc) ? $loc->flag_seen : $loc['flag_seen']);
+			foreach (array($estLuRo ? 'MMIMailMarkUnread' : 'MMIMailMarkRead', 'MMIMailFlag', 'MMIMailMove', 'MMIMailTrash') as $libelle) {
+				print ' <span class="button small mmimail-readonly" style="opacity:0.45;cursor:not-allowed" title="'.$pourquoi.'">'
+					.$langs->trans($libelle).'</span>';
+			}
+			print ' <span class="opacitymedium small">🔒 '.$langs->trans('MMIMailReadOnlyBox').'</span>';
+		} elseif ($loc !== null && $peutAgir) {
 			$locId = (int) (is_object($loc) ? $loc->rowid : $loc['rowid']);
 			$estLu = (int) (is_object($loc) ? $loc->flag_seen : $loc['flag_seen']);
 			$estSuivi = (int) (is_object($loc) ? $loc->flag_flagged : $loc['flag_flagged']);
