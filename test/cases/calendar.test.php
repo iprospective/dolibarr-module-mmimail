@@ -92,7 +92,7 @@ MmimailTestRun::group('Agenda — l\'événement POINTE le message');
 $src = file_get_contents($root.'/class/mmimailcalendar.class.php');
 MmimailTestRun::ok(strpos($src, "\$event->fk_element = (int) \$fk_message") !== false,
 	'l\'événement référence le message par son identifiant');
-MmimailTestRun::ok(strpos($src, "\$event->elementtype = 'mmimail_message'") !== false,
+MmimailTestRun::ok(strpos($src, "\$event->elementtype = self::ELEMENT_TYPE") !== false && MmimailCalendar::ELEMENT_TYPE === 'mmimail_message',
 	'avec un type d\'élément propre au module');
 MmimailTestRun::ok(strpos($src, 'body_text') === false,
 	'et le corps du message n\'est jamais recopié dans l\'événement');

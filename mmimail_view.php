@@ -133,6 +133,13 @@ $rm3336Cal = new MmimailCalendar($db);
 $rm3336Parties = $rm3336Cal->partiesOf((int) $id);
 $rm3336Sender = isset($message->sender_email) ? (string) $message->sender_email : '';
 
+// Les événements déjà créés depuis ce message, AVANT le formulaire : savoir
+// qu'un rendez-vous existe évite d'en créer un second (RM4259).
+$rm4259Events = $rm3336Cal->eventsOf((int) $id);
+if (!empty($rm4259Events)) {
+	print '<tr><td class="titlefield">'.$langs->trans('MMIMailEventsFromMessage').'</td><td>'.mmimailEventsHtml($db, $rm4259Events).'</td></tr>';
+}
+
 print '<tr><td class="titlefield">'.$langs->trans('MMIMailAgendaActions').'</td><td>';
 
 // Créer un événement : seule la date se choisit, le reste est déduit du

@@ -737,3 +737,25 @@ function mmimailLocationLabel($db, $fk_message, User $user)
 
 	return trim($label.' · '.$location->folder, ' ·');
 }
+
+/**
+ * Les événements créés depuis un message, en HTML (RM4259).
+ *
+ * @param  DoliDB $db     Base
+ * @param  array  $events Lignes de MmimailCalendar::eventsOf()
+ * @return string         HTML, '' s'il n'y en a pas
+ */
+function mmimailEventsHtml($db, $events)
+{
+	global $langs;
+
+	$lignes = array();
+	foreach ((array) $events as $ev) {
+		$fait = ((int) $ev->percent === 100) ? ' <span class="badge badge-status4 badge-status">'.$langs->trans("MMIMailEventDone").'</span>' : '';
+		$lignes[] = '📅 '.dol_print_date($db->jdate($ev->datep), 'dayhour').' — '
+			.'<a href="'.dol_buildpath('/comm/action/card.php', 1).'?id='.((int) $ev->id).'">'
+			.dol_escape_htmltag((string) ($ev->label !== '' ? $ev->label : $ev->type_label)).'</a>'.$fait;
+	}
+
+	return implode('<br>', $lignes);
+}

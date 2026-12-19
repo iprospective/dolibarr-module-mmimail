@@ -308,8 +308,19 @@ $sql .= " ORDER BY m.date_msg DESC";
 $sql .= $db->plimit($limit, $page * $limit);
 $resql = $db->query($sql);
 
-$rows = array();
+dol_include_once('/mmimail/class/mmimailcalendar.class.php');
+$calendrier = new MmimailCalendar($db);
+$lignesPage = array();
 while ($resql && ($obj = $db->fetch_object($resql))) {
+	$lignesPage[] = $obj;
+}
+// Les messages de la page qui ont déjà un rendez-vous : une requête, pas une par ligne (RM4259).
+$avecEvenement = $calendrier->countEventsFor(array_map(function ($o) {
+	return (int) $o->rowid;
+}, $lignesPage));
+
+$rows = array();
+foreach ($lignesPage as $obj) {
 	$sides = mmimailSidesOf($db, (int) $obj->rowid, $obj->direction);
 	$peerAddr = $sides['peer'];
 	$rows[] = array(
@@ -326,7 +337,8 @@ while ($resql && ($obj = $db->fetch_object($resql))) {
 		'excerpt'   => '',
 		// L'ancre amène la page sur le message ouvert, affiché sous la liste (RM4257).
 		'url'       => mmimailWebmailUrl(array('id' => (int) $obj->rowid)).'#mmimail-open',
-		'badges'    => (!empty($obj->has_attachments) ? '<span title="'.$langs->trans("MMIMailHasAttachment").'">📎</span>' : ''),
+		'badges'    => (!empty($obj->has_attachments) ? '<span title="'.$langs->trans("MMIMailHasAttachment").'">📎</span>' : '')
+			.(!empty($avecEvenement[(int) $obj->rowid]) ? ' <span title="'.dol_escape_htmltag($langs->trans("MMIMailHasEvent")).'">📅</span>' : ''),
 		'links'     => mmimailLinksToHtml($db, (int) $obj->rowid, 3),
 		'location'  => '',
 		'size'      => mmimailHumanSize((int) $obj->size_bytes),
@@ -438,6 +450,11 @@ if ($openId > 0) {
 			}
 		}
 		print '<tr><td>'.$langs->trans("MMIMailLinkedTo").'</td><td>'.mmimailLinksToHtml($db, (int) $openId, 10).'</td></tr>';
+		// Rendez-vous déjà créés depuis ce message (RM4259).
+		$evenements = $calendrier->eventsOf((int) $openId);
+		if (!empty($evenements)) {
+			print '<tr><td>'.$langs->trans("MMIMailEventsFromMessage").'</td><td>'.mmimailEventsHtml($db, $evenements).'</td></tr>';
+		}
 
 		$location = $acl->readableLocation($user, (int) $openId);
 		$attachments = mmimailAttachmentsHtml($db, (int) $openId, $location !== null);
