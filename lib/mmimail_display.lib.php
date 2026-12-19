@@ -11,6 +11,69 @@
 
 require_once dirname(dirname(__FILE__)).'/class/mmimailattachmentview.class.php';
 
+/** Au-delà, la liste d'adresses ne vaut plus mieux que la recherche directe (RM4267). */
+define('MMIMAIL_PEER_MAX_ADDRESSES', 2000);
+
+/**
+ * Les adresses qui répondent à une recherche de correspondant (RM4267).
+ *
+ * @param  DoliDB $db   Base
+ * @param  string $peer Texte cherché dans l'adresse ou le nom
+ * @return int[]|null   Identifiants (vide si aucune), null si trop nombreuses
+ */
+function mmimailPeerAddressIds($db, $peer)
+{
+	$peer = trim((string) $peer);
+	if ($peer === '') {
+		return array();
+	}
+	$like = "'%".$db->escape($db->escapeforlike($peer))."%'";
+	$sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."mmimail_address";
+	$sql .= " WHERE email LIKE ".$like." OR display_name_last LIKE ".$like;
+	$sql .= $db->plimit(MMIMAIL_PEER_MAX_ADDRESSES + 1, 0);
+	$res = $db->query($sql);
+	if (!$res) {
+		return null;
+	}
+	$ids = array();
+	while ($o = $db->fetch_object($res)) {
+		$ids[] = (int) $o->rowid;
+	}
+
+	return count($ids) > MMIMAIL_PEER_MAX_ADDRESSES ? null : $ids;
+}
+
+/** Au-delà, la liste de messages ne vaut plus mieux que la condition directe (RM4267). */
+define('MMIMAIL_PEER_MAX_MESSAGES', 5000);
+
+/**
+ * Les messages dont l'une de ces adresses est l'expéditeur ou un destinataire (RM4267).
+ *
+ * @param  DoliDB $db  Base
+ * @param  int[]  $ids Adresses
+ * @return int[]|null  Messages, null si trop nombreux
+ */
+function mmimailPeerMessageIds($db, array $ids)
+{
+	$in = implode(',', array_map('intval', $ids));
+	$out = array();
+	foreach (array("SELECT rowid AS id FROM ".MAIN_DB_PREFIX."mmimail_message WHERE fk_sender_address IN (".$in.")",
+		"SELECT DISTINCT fk_message AS id FROM ".MAIN_DB_PREFIX."mmimail_recipient WHERE fk_address IN (".$in.")") as $sql) {
+		$res = $db->query($sql.$db->plimit(MMIMAIL_PEER_MAX_MESSAGES + 1, 0));
+		if (!$res) {
+			return null;
+		}
+		while ($o = $db->fetch_object($res)) {
+			$out[(int) $o->id] = true;
+		}
+		if (count($out) > MMIMAIL_PEER_MAX_MESSAGES) {
+			return null;
+		}
+	}
+
+	return array_keys($out);
+}
+
 /**
  * Condition SQL « ce dossier », ou « ce dossier et tous ses descendants » (RM4256).
  *
@@ -107,11 +170,36 @@ function mmimailListSql($db, User $user, $filters = array())
 	if (isset($filters['peer']) && trim((string) $filters['peer']) !== '') {
 		// Le correspondant est l'expéditeur d'un message reçu, le destinataire d'un
 		// message envoyé : on cherche des deux côtés, sur l'adresse et sur le nom.
-		$like = "'%".$db->escape($db->escapeforlike(trim((string) $filters['peer'])))."%'";
-		$sql .= " AND (a.email LIKE ".$like." OR a.display_name_last LIKE ".$like;
-		$sql .= " OR EXISTS (SELECT 1 FROM ".$P."mmimail_recipient rp";
-		$sql .= "   INNER JOIN ".$P."mmimail_address rpa ON rpa.rowid = rp.fk_address";
-		$sql .= "   WHERE rp.fk_message = m.rowid AND (rpa.email LIKE ".$like." OR rpa.display_name_last LIKE ".$like.")))";
+		// Les adresses d'abord (RM4267) : quelques dizaines parmi des dizaines de
+		// milliers, trouvées en un balayage ; puis les messages par les index
+		// expéditeur et destinataire. Avant, le LIKE était rejoué sur toutes les
+		// adresses pour chaque message (0,16 s par requête sur la recette).
+		$ids = mmimailPeerAddressIds($db, (string) $filters['peer']);
+		if ($ids === null) {
+			// Trop d'adresses pour une liste : on garde la recherche directe.
+			$like = "'%".$db->escape($db->escapeforlike(trim((string) $filters['peer'])))."%'";
+			$sql .= " AND (a.email LIKE ".$like." OR a.display_name_last LIKE ".$like;
+			$sql .= " OR EXISTS (SELECT 1 FROM ".$P."mmimail_recipient rp";
+			$sql .= "   INNER JOIN ".$P."mmimail_address rpa ON rpa.rowid = rp.fk_address";
+			$sql .= "   WHERE rp.fk_message = m.rowid AND (rpa.email LIKE ".$like." OR rpa.display_name_last LIKE ".$like.")))";
+		} elseif (empty($ids)) {
+			$sql .= " AND 1 = 0";
+		} else {
+			// Puis les messages concernés, par les deux index (expéditeur, destinataire),
+			// en deux requêtes : un « expéditeur OU destinataire » dans la requête de la
+			// liste balayait encore tous les messages, et une sous-requête UNION est
+			// réévaluée par MariaDB pour chacun (mesuré : 3 fois plus lent).
+			$msgIds = mmimailPeerMessageIds($db, $ids);
+			if ($msgIds === null) {
+				$in = implode(',', $ids);
+				$sql .= " AND (m.fk_sender_address IN (".$in.")";
+				$sql .= " OR EXISTS (SELECT 1 FROM ".$P."mmimail_recipient rp WHERE rp.fk_message = m.rowid AND rp.fk_address IN (".$in.")))";
+			} elseif (empty($msgIds)) {
+				$sql .= " AND 1 = 0";
+			} else {
+				$sql .= " AND m.rowid IN (".implode(',', $msgIds).")";
+			}
+		}
 	}
 	if (isset($filters['linked']) && trim((string) $filters['linked']) !== '') {
 		// « Rattaché à » : le nom du tiers, du contact ou du projet, ou la référence du projet.
@@ -736,14 +824,22 @@ function mmimailElementLink($db, $element_type, $fk_element)
 	if (!isset($classes[$element_type])) {
 		return '';
 	}
+	// Une fiche n'est chargée qu'UNE fois par page (RM4267) : une recherche par
+	// correspondant ramène le même tiers à chaque ligne, et chaque chargement
+	// complet d'un tiers ou d'un contact coûte (0,29 s pour 25 lignes, recette).
+	static $cache = array();
+	$cle = $element_type.':'.(int) $fk_element;
+	if (array_key_exists($cle, $cache)) {
+		return $cache[$cle];
+	}
 	require_once DOL_DOCUMENT_ROOT.$classes[$element_type][0];
 	$className = $classes[$element_type][1];
 	$object = new $className($db);
 	if ($object->fetch($fk_element) <= 0) {
-		return '';
+		return $cache[$cle] = '';
 	}
 
-	return $object->getNomUrl(1, '', 0, '', -1, 1);
+	return $cache[$cle] = $object->getNomUrl(1, '', 0, '', -1, 1);
 }
 
 /**

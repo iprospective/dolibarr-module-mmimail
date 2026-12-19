@@ -77,6 +77,10 @@ $resql = $db->query($sql);
 llxHeader('', $langs->trans("MMIMailMessages"), '');
 
 $title = $langs->trans("MMIMailMessages");
+// Le sélecteur « nombre par page » de Dolibarr soumet le formulaire QUI
+// L'ENTOURE : ouvert après lui, il restait orphelin et ne faisait rien (RM4267).
+// Le formulaire des filtres l'englobe donc : changer le nombre garde les filtres.
+print '<form method="GET" action="'.$_SERVER["PHP_SELF"].'">';
 print_barre_liste($title, $page, $_SERVER["PHP_SELF"], $param, '', '', '', $nbtotal, $nbtotal, 'email', 0, '', '', $limit);
 
 // --- Filtres
@@ -89,7 +93,6 @@ $allowed = $acl->allowedAccounts($user);
 // Un seul formulaire englobe la recherche et le tableau : les filtres sous les
 // colonnes et la recherche plein texte partent ensemble.
 $form = new Form($db);
-print '<form method="GET" action="'.$_SERVER["PHP_SELF"].'">';
 print '<div class="divsearchfield">';
 print '<input type="text" class="minwidth300" name="search" value="'.dol_escape_htmltag($search).'" placeholder="'.$langs->trans("MMIMailSearchPlaceholder").'"> ';
 print '<input type="submit" class="button small" value="'.$langs->trans("Search").'">';

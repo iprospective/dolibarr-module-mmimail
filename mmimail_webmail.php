@@ -302,10 +302,20 @@ $fromWhere = mmimailListSql($db, $user, $filters);
 $resCount = $db->query("SELECT COUNT(*) n".$fromWhere);
 $nbtotal = ($resCount && ($o = $db->fetch_object($resCount))) ? (int) $o->n : 0;
 
+// Le sélecteur « nombre par page » soumet le formulaire qui l'entoure (RM4267) :
+// il lui en faut un, qui porte le dossier, la recherche et les options en cours.
+print '<form method="GET" action="'.$selfUrl.'">';
+foreach (array('fk_account' => $accountFilter, 'folder' => $folder, 'onlyfolder' => $onlyFolder,
+	'search' => $search, 'unread' => $unread) as $k => $v) {
+	if ($v !== '' && $v !== null && $v !== 0 && $v !== '0') {
+		print '<input type="hidden" name="'.$k.'" value="'.dol_escape_htmltag((string) $v).'">';
+	}
+}
 print_barre_liste(
 	($folder !== '' ? dol_escape_htmltag(MmimailFolders::displayName($folder)) : $langs->trans("MMIMailAllFolders")),
 	$page, $selfUrl, mmimailWebmailQueryString(), '', '', '', $nbtotal, $nbtotal, 'email', 0, '', '', $limit
 );
+print '</form>';
 
 $sql = "SELECT m.rowid, m.subject, m.date_msg, m.direction, m.has_attachments, m.size_bytes,";
 $sql .= " m.fk_sender_address, a.email as sender_email, a.display_name_last as sender_name";

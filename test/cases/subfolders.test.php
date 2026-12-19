@@ -112,7 +112,7 @@ MmimailTestRun::ok(strpos($page, "GETPOSTINT('onlyfolder')") !== false && strpos
 	'la case est cochée sauf si l\'URL demande le dossier seul');
 MmimailTestRun::ok(strpos($page, "'subfolders' => (\$onlyFolder ? array() : \$foldersTool->separators(") !== false,
 	'la liste reçoit les séparateurs des boîtes affichées');
-MmimailTestRun::ok(substr_count($page, "'onlyfolder' => \$onlyFolder") === 2, 'l\'option suit les liens et la pagination');
+MmimailTestRun::ok(substr_count($page, "'onlyfolder' => \$onlyFolder") === 3, 'l\'option suit les liens, la pagination et le nombre par page (RM4267)');
 
 // ── Nettoyage ───────────────────────────────────────────────────────────────
 
