@@ -379,3 +379,6 @@ MMIMailViewSourceIndexed=Le texte indexé (sans mise en forme)
 MMIMailIncludeSubfolders=Inclure les sous-dossiers
 MMIMailAttachmentShow=Afficher dans un nouvel onglet
 MMIMailAttachmentShowShort=Afficher
+MMIMailEventsFromMessage=Événements créés depuis ce message
+MMIMailEventDone=Fait
+MMIMailHasEvent=Un événement d'agenda a été créé depuis ce message

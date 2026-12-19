@@ -41,6 +41,9 @@ class MmimailCalendar
 	 *
 	 * @param DoliDB $db Base
 	 */
+	/** Type d'élément porté par un événement créé depuis un email. */
+	const ELEMENT_TYPE = 'mmimail_message';
+
 	public function __construct(DoliDB $db)
 	{
 		$this->db = $db;
@@ -131,7 +134,7 @@ class MmimailCalendar
 		// On POINTE le message, on ne recopie pas son contenu : une seconde
 		// version du corps divergerait de l'originale.
 		$event->fk_element = (int) $fk_message;
-		$event->elementtype = 'mmimail_message';
+		$event->elementtype = self::ELEMENT_TYPE;
 		$event->note_private = 'Créé depuis l\'email du '
 			.dol_print_date($this->db->jdate($msg->date_msg), 'dayhour')
 			.' ('.(string) $msg->email.')';
@@ -176,6 +179,64 @@ class MmimailCalendar
 			if ($resql && ($o = $this->db->fetch_object($resql))) {
 				$out['fk_soc'] = (int) $o->fk_soc;
 			}
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Les événements d'agenda créés depuis ce message (RM4259).
+	 *
+	 * createEvent() fait POINTER l'événement sur le message (fk_element,
+	 * elementtype) : on relit ce lien, pour dire qu'un rendez-vous existe déjà
+	 * avant d'en proposer un second.
+	 *
+	 * @param  int $fk_message Message
+	 * @return array           Lignes : id, label, datep, percent, type_label
+	 */
+	public function eventsOf($fk_message)
+	{
+		$out = array();
+		if ((int) $fk_message <= 0) {
+			return $out;
+		}
+		$sql = "SELECT a.id, a.label, a.datep, a.percent, c.libelle AS type_label";
+		$sql .= " FROM ".MAIN_DB_PREFIX."actioncomm a";
+		$sql .= " LEFT JOIN ".MAIN_DB_PREFIX."c_actioncomm c ON c.id = a.fk_action";
+		$sql .= " WHERE a.elementtype = '".self::ELEMENT_TYPE."'";
+		$sql .= " AND a.fk_element = ".((int) $fk_message);
+		$sql .= " AND a.entity IN (".getEntity('agenda').")";
+		$sql .= " ORDER BY a.datep DESC";
+		$resql = $this->db->query($sql);
+		while ($resql && ($o = $this->db->fetch_object($resql))) {
+			$out[] = $o;
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Parmi ces messages, ceux qui ont déjà un événement — une seule requête pour
+	 * toute une page de liste (RM4259).
+	 *
+	 * @param  int[] $ids Messages
+	 * @return array      fk_message => nombre d'événements
+	 */
+	public function countEventsFor(array $ids)
+	{
+		$ids = array_values(array_filter(array_map('intval', $ids)));
+		$out = array();
+		if (empty($ids)) {
+			return $out;
+		}
+		$sql = "SELECT a.fk_element, COUNT(*) AS n FROM ".MAIN_DB_PREFIX."actioncomm a";
+		$sql .= " WHERE a.elementtype = '".self::ELEMENT_TYPE."'";
+		$sql .= " AND a.fk_element IN (".implode(',', $ids).")";
+		$sql .= " AND a.entity IN (".getEntity('agenda').")";
+		$sql .= " GROUP BY a.fk_element";
+		$resql = $this->db->query($sql);
+		while ($resql && ($o = $this->db->fetch_object($resql))) {
+			$out[(int) $o->fk_element] = (int) $o->n;
 		}
 
 		return $out;

@@ -370,3 +370,6 @@ MMIMailMinutes=min
 MMIMailIncludeSubfolders=Include subfolders
 MMIMailAttachmentShow=Show in a new tab
 MMIMailAttachmentShowShort=Show
+MMIMailEventsFromMessage=Events created from this message
+MMIMailEventDone=Done
+MMIMailHasEvent=An agenda event was created from this message
