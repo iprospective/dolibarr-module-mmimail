@@ -83,7 +83,7 @@ $fetch = file_get_contents($root.'/class/mmimailfetcher.class.php');
 $dlp = file_get_contents($root.'/mmimail_attachment.php');
 MmimailTestRun::ok(strpos($lib, "'&inline=1\" target=\"_blank\" rel=\"noopener\"") !== false, 'webmail : le nom ouvre l\'affichage dans un nouvel onglet');
 MmimailTestRun::ok(strpos($lib, "img_picto(\$langs->trans(\"Download\"), 'download')") !== false, 'webmail : le téléchargement reste à côté');
-MmimailTestRun::ok(strpos($view, "&inline=1\" target=\"_blank\" rel=\"noopener\">'.\$langs->trans(\"MMIMailAttachmentShowShort\")") !== false
+MmimailTestRun::ok(strpos($view, "&inline=1\" target=\"_blank\" rel=\"noopener\"'") !== false && strpos($view, ".'>'.\$langs->trans(\"MMIMailAttachmentShowShort\")") !== false
 	&& strpos($view, "\$langs->trans(\"Download\").'</a>'") !== false, 'vue complète : « Afficher » et « Télécharger »');
 MmimailTestRun::ok(strpos($dlp, "GETPOSTINT('inline') ? true : false") !== false, 'la page de téléchargement transmet la demande d\'affichage');
 $i = strpos($fetch, 'MmimailAttachmentView::inlineType(');
