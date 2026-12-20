@@ -127,11 +127,11 @@ if ($action === 'test' && $accountId > 0) {
 }
 if ($action === 'confirm_tables' && $confirm === 'yes') {
 	$module = new modMMIMail($db);
-	$before = $module->missingTables();
+	$before = array_merge($module->missingTables(), $module->missingIndexes());
 	if ($module->loadTables() < 0) {
 		setEventMessages($langs->trans('MMIMailMaintTablesFailed', $module->error), null, 'errors');
 	} else {
-		$after = $module->missingTables();
+		$after = array_merge($module->missingTables(), $module->missingIndexes());
 		$created = array_diff($before, $after);
 		if (empty($after)) {
 			setEventMessages($langs->trans('MMIMailMaintTablesDone', count($created)), array_values($created), 'mesgs');
@@ -161,7 +161,10 @@ $form = new Form($db);
 $counters = $maintenance->counters();
 $jobs = $maintenance->jobs();
 $descriptor = mmimailDescriptorDiff($db, new modMMIMail($db), (int) $conf->entity);
-$missingTables = (new modMMIMail($db))->missingTables();
+// Tables ET index plein texte manquants (RM4273) : un index ajouté à une table
+// existante n'était créé qu'à la réactivation du module.
+$rm4273Module = new modMMIMail($db);
+$missingTables = array_merge($rm4273Module->missingTables(), $rm4273Module->missingIndexes());
 
 llxHeader('', $langs->trans('MMIMailMaintenance'), '');
 print load_fiche_titre($langs->trans('MMIMailSetup'), '', 'title_setup');

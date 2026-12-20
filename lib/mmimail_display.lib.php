@@ -75,6 +75,103 @@ function mmimailPeerMessageIds($db, array $ids)
 }
 
 /**
+ * Les mots d'une recherche, s'ils se prêtent à l'index plein texte (RM4273).
+ *
+ * Un mot = lettres et chiffres, au moins MMIMAIL_FT_MIN caractères (le seuil de
+ * l'index, innodb_ft_min_token_size). Une recherche qui contient autre chose
+ * (une adresse, un « 100% », un mot trop court) reste sur la recherche directe :
+ * mieux vaut lent et exact que rapide et faux.
+ *
+ * @param  string $search Saisie
+ * @return string[]|null  Mots, ou null si l'index ne convient pas
+ */
+function mmimailFulltextWords($search)
+{
+	$search = trim((string) $search);
+	if ($search === '' || preg_match('/[^\p{L}\p{N}\s\'’-]/u', $search)) {
+		return null;
+	}
+	$mots = preg_split('/[\s\'’-]+/u', $search, -1, PREG_SPLIT_NO_EMPTY);
+	if (empty($mots) || count($mots) > 8) {
+		return null;
+	}
+	foreach ($mots as $m) {
+		if ((function_exists('mb_strlen') ? mb_strlen($m, 'UTF-8') : strlen($m)) < MMIMAIL_FT_MIN) {
+			return null;
+		}
+	}
+
+	return array_values($mots);
+}
+define('MMIMAIL_FT_MIN', 3);
+
+/**
+ * Les index plein texte sont-ils en place ? (une instance pas encore mise à jour
+ * garde la recherche directe, au lieu d'une erreur SQL)
+ *
+ * @param  DoliDB $db Base
+ * @return bool
+ */
+function mmimailFulltextReady($db)
+{
+	static $pret = null;
+	if ($pret !== null) {
+		return $pret;
+	}
+	$trouves = 0;
+	foreach (array('mmimail_body' => 'ft_mmimail_body_text', 'mmimail_message' => 'ft_mmimail_message_subject') as $t => $idx) {
+		$res = $db->query("SHOW INDEX FROM ".MAIN_DB_PREFIX.$t." WHERE Key_name = '".$idx."'");
+		if ($res && $db->num_rows($res) > 0) {
+			$trouves++;
+		}
+	}
+
+	return $pret = ($trouves === 2);
+}
+
+/**
+ * Condition SQL d'une recherche par mots-clés servie par les index (RM4273), ou
+ * '' si elle ne s'y prête pas (l'appelant garde alors la recherche directe).
+ *
+ * Tous les mots sont requis, chacun en début de mot (« devis » trouve « devis » et
+ * « devisés », plus « antidevis » — c'est la seule différence avec la recherche
+ * directe). Le corps et le sujet passent par leurs index ; l'expéditeur et les
+ * destinataires par les adresses trouvées d'abord (comme RM4267).
+ *
+ * @param  DoliDB $db     Base
+ * @param  string $search Saisie
+ * @return string         Condition entre parenthèses, ou ''
+ */
+function mmimailFulltextCondition($db, $search)
+{
+	$mots = mmimailFulltextWords($search);
+	if ($mots === null || !mmimailFulltextReady($db)) {
+		return '';
+	}
+	$P = MAIN_DB_PREFIX;
+	$booleen = $db->escape(implode(' ', array_map(function ($m) {
+		return '+'.$m.'*';
+	}, $mots)));
+	$cond = "m.rowid IN (SELECT bb.fk_message FROM ".$P."mmimail_body bb WHERE MATCH(bb.body_text) AGAINST ('".$booleen."' IN BOOLEAN MODE))";
+	$cond .= " OR MATCH(m.subject) AGAINST ('".$booleen."' IN BOOLEAN MODE)";
+	// Une recherche d'un seul mot porte aussi sur les adresses (nom ou adresse
+	// de l'expéditeur et des destinataires), comme avant.
+	if (count($mots) === 1) {
+		$ids = mmimailPeerAddressIds($db, $mots[0]);
+		if ($ids === null) {
+			return '';
+		}
+		if (!empty($ids)) {
+			$in = implode(',', $ids);
+			$cond .= " OR m.fk_sender_address IN (".$in.")";
+			$cond .= " OR m.rowid IN (SELECT rr.fk_message FROM ".$P."mmimail_recipient rr WHERE rr.fk_address IN (".$in."))";
+		}
+	}
+
+	return '('.$cond.')';
+}
+
+/**
  * Condition SQL « ce dossier », ou « ce dossier et tous ses descendants » (RM4256).
  *
  * Un descendant commence par le dossier SUIVI du séparateur de hiérarchie : `Sent`
@@ -221,7 +318,10 @@ function mmimailListSql($db, User $user, $filters = array())
 	if (isset($filters['attachments']) && in_array($filters['attachments'], array('yes', 'no'), true)) {
 		$sql .= " AND m.has_attachments = ".($filters['attachments'] === 'yes' ? 1 : 0);
 	}
-	if (!empty($filters['search'])) {
+	if (!empty($filters['search']) && ($cond = mmimailFulltextCondition($db, (string) $filters['search'])) !== '') {
+		// Index plein texte (RM4273) : chaque recherche relisait tous les corps.
+		$sql .= " AND ".$cond;
+	} elseif (!empty($filters['search'])) {
 		$search = $db->escape($filters['search']);
 		$sql .= " AND (m.subject LIKE '%".$search."%' OR b.body_text LIKE '%".$search."%'";
 		$sql .= " OR a.email LIKE '%".$search."%'";

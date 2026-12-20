@@ -46,6 +46,9 @@ $contactEmail = 'client@'.$domain;
 $strangerEmail = 'inconnu@'.$domain.'-x.example';
 
 MmimailAddress::resetCache();
+// Cache des droits : un test précédent a pu le remplir avant que ce compte n'existe.
+require_once $root.'/class/mmimailacl.class.php';
+MmimailAcl::resetCache();
 
 // ── Préparation : un compte, un contact, et l'adresse du contact rattachée ──
 
