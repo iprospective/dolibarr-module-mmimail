@@ -382,3 +382,7 @@ MMIMailCorrespondent=Correspondent
 MMIMailCorrespondents=Correspondents
 MMIMailNoContactYet=(no contact yet)
 MMIMailUnknownCorrespondent=(no known contact or third party)
+MMIMailOwnDomains=Company domains
+MMIMailOwnDomainsHelp=Domains of the company using the ERP, comma separated (subdomains included). Never offered nor accepted as third-party domains; any address in these domains is ours.
+MMIMailOwnDomainsSuggested=Seen in mailboxes and users:
+MMIMailOwnDomainsAddSuggested=Add these domains

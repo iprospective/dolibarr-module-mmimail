@@ -1148,12 +1148,13 @@ function mmimailCorrespondents($db, $fk_message)
 	}
 
 	dol_include_once('/mmimail/class/mmimaildirectory.class.php');
+	dol_include_once('/mmimail/class/mmimaildomain.class.php');
 	$carnet = new MmimailDirectory($db);
 	$out = array();
 	$vus = array();
 	foreach ($candidats as $c) {
 		$email = strtolower(trim((string) $c->email));
-		if ($email === '' || isset($own[$email]) || isset($vus[$email])) {
+		if ($email === '' || isset($own[$email]) || isset($vus[$email]) || MmimailDomain::isOwn($email)) {
 			continue;
 		}
 		$vus[$email] = true;

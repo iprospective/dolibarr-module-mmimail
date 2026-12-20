@@ -194,6 +194,16 @@ class MmimailAddress
 		while ($resql && ($obj = $db->fetch_object($resql))) {
 			$out[(int) $obj->fk_address] = true;
 		}
+		// Toute adresse d'un domaine de l'entreprise est des nôtres (RM4272),
+		// rattachée ou non à un utilisateur : un collègue sans fiche n'est pas un client.
+		dol_include_once('/mmimail/class/mmimaildomain.class.php');
+		foreach (MmimailDomain::ownDomains() as $d) {
+			$e = $db->escape($db->escapeforlike($d));
+			$res = $db->query("SELECT rowid FROM ".MAIN_DB_PREFIX."mmimail_address WHERE email LIKE '%@".$e."' OR email LIKE '%.".$e."'");
+			while ($res && ($o = $db->fetch_object($res))) {
+				$out[(int) $o->rowid] = true;
+			}
+		}
 		self::$internalCache = $out;
 
 		return $out;

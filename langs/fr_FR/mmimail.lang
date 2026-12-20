@@ -391,3 +391,7 @@ MMIMailCorrespondent=Correspondant
 MMIMailCorrespondents=Correspondants
 MMIMailNoContactYet=(pas encore de contact)
 MMIMailUnknownCorrespondent=(ni contact ni tiers connu)
+MMIMailOwnDomains=Domaines de l'entreprise
+MMIMailOwnDomainsHelp=Les domaines de l'entreprise qui utilise l'ERP, séparés par des virgules (sous-domaines compris). Jamais proposés ni acceptés comme domaines de tiers ; toute adresse de ces domaines est la nôtre.
+MMIMailOwnDomainsSuggested=Vus dans les boîtes et les utilisateurs :
+MMIMailOwnDomainsAddSuggested=Ajouter ces domaines
