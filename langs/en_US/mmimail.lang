@@ -378,3 +378,7 @@ MMIMailMessageNotFound=This message is no longer in the index.
 MMIMailReadOnlyBox=Read-only mailbox: no action on the server.
 MMIMailReadOnlyBoxHint=This mailbox is read-only. To mark, move or delete, an administrator ticks “allow writing” on the account card.
 MMIMailAttachmentPreviewFailed=Preview not possible: the content does not match its announced type. Use “Download”.
+MMIMailCorrespondent=Correspondent
+MMIMailCorrespondents=Correspondents
+MMIMailNoContactYet=(no contact yet)
+MMIMailUnknownCorrespondent=(no known contact or third party)

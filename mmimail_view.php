@@ -153,32 +153,37 @@ print ' <input type="text" name="duree" size="3" value="60"> '.$langs->trans('MM
 print ' <input type="submit" class="button small" value="'.$langs->trans('MMIMailCreateEvent').'">';
 print '</form>';
 
-// Créer un contact, seulement si l'expéditeur n'est rattaché à rien : proposer
-// de créer ce qui existe déjà est le meilleur moyen de fabriquer des doublons.
-if (empty($rm3336Parties['fk_contact']) && $rm3336Sender !== '') {
-	$rm3336Carnet = new MmimailDirectory($db);
-	$rm3336Devine = $rm3336Carnet->guessThirdparty($rm3336Sender);
-	print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'">';
-	print '<input type="hidden" name="token" value="'.newToken().'">';
-	print '<input type="hidden" name="action" value="createcontact">';
-	print '<input type="hidden" name="id" value="'.((int) $id).'">';
-	print '<input type="hidden" name="email" value="'.dol_escape_htmltag($rm3336Sender).'">';
-	print '<input type="hidden" name="libelle" value="'
-		.dol_escape_htmltag(isset($message->sender_name) ? (string) $message->sender_name : '').'">';
-	if ($rm3336Devine > 0) {
-		// Le domaine déclaré (RM4098) donne le tiers : pas de liste de plusieurs
-		// centaines à parcourir pour créer un contact.
-		print '<input type="hidden" name="fk_soc" value="'.((int) $rm3336Devine).'">';
-		print '<span class="opacitymedium small">'.$langs->trans('MMIMailContactGuessed').'</span> ';
-	} else {
-		print $rm3336Form->select_company('', 'fk_soc', '', '1', 0, 0, array(), 0, 'minwidth150');
-		print ' ';
-	}
-	print '<input type="submit" class="button small" value="'
-		.$langs->trans('MMIMailCreateContact').'">';
-	print '</form>';
-}
 print '</td></tr>';
+
+// Les correspondants, avec leur contact et leur tiers (RM4271). Le correspondant
+// est l'expéditeur d'un email reçu, les destinataires d'un envoi — jamais nous :
+// l'ancien bouton proposait de créer l'EXPÉDITEUR, donc notre propre adresse sur
+// chaque envoi. « Créer un contact » n'est offert qu'à un correspondant qui n'est
+// le contact de personne, avec son tiers prérempli quand on le connaît.
+$rm4271Corr = mmimailCorrespondents($db, (int) $id);
+if (!empty($rm4271Corr)) {
+	print '<tr><td class="titlefield">'.$langs->trans(count($rm4271Corr) > 1 ? 'MMIMailCorrespondents' : 'MMIMailCorrespondent').'</td><td>';
+	foreach ($rm4271Corr as $i => $c) {
+		print ($i > 0 ? '<br>' : '').mmimailCorrespondentHtml($db, $c);
+		if (empty($c['contacts'])) {
+			print ' <form method="POST" action="'.$_SERVER['PHP_SELF'].'" style="display:inline">';
+			print '<input type="hidden" name="token" value="'.newToken().'">';
+			print '<input type="hidden" name="action" value="createcontact">';
+			print '<input type="hidden" name="id" value="'.((int) $id).'">';
+			print '<input type="hidden" name="email" value="'.dol_escape_htmltag($c['email']).'">';
+			print '<input type="hidden" name="libelle" value="'.dol_escape_htmltag($c['name']).'">';
+			if (count($c['societes']) === 1) {
+				print '<input type="hidden" name="fk_soc" value="'.((int) $c['societes'][0]).'">';
+			} else {
+				print $rm3336Form->select_company('', 'fk_soc', '', '1', 0, 0, array(), 0, 'minwidth150');
+				print ' ';
+			}
+			print '<input type="submit" class="button small" value="'.$langs->trans('MMIMailCreateContact').'">';
+			print '</form>';
+		}
+	}
+	print '</td></tr>';
+}
 
 // Les prochains rendez-vous du client, à côté de ce qu'il écrit.
 if (!empty($rm3336Parties['fk_soc'])) {
