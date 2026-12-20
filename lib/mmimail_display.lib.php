@@ -716,6 +716,11 @@ function mmimailDocumentTypes()
 function mmimailLinksOf($db, $fk_message, $only = '')
 {
 	$documents = mmimailDocumentTypes();
+	// Préchargé pour la page (RM4274) : une requête pour toute la liste.
+	$pre = mmimailPreloadRegistry();
+	if ($only === '' && isset($pre['links'][(int) $fk_message])) {
+		return $pre['links'][(int) $fk_message];
+	}
 
 	// GROUP BY : un même objet porte une ligne PAR SOURCE de rattachement
 	// (`trackid`, `sender`, `recipient`, `agenda`…). La traçabilité a sa valeur
@@ -942,6 +947,11 @@ function mmimailElementLink($db, $element_type, $fk_element)
 	$cle = $element_type.':'.(int) $fk_element;
 	if (array_key_exists($cle, $cache)) {
 		return $cache[$cle];
+	}
+	// Libellé préchargé pour une liste (RM4274) : sans recharger la fiche.
+	$pre = mmimailPreloadRegistry();
+	if (isset($pre['labels'][$cle])) {
+		return $cache[$cle] = $pre['labels'][$cle];
 	}
 	require_once DOL_DOCUMENT_ROOT.$classes[$element_type][0];
 	$className = $classes[$element_type][1];
@@ -1232,5 +1242,99 @@ function mmimailCorrespondentHtml($db, $c)
 	}
 
 	return $html;
+}
+
+/**
+ * Le registre du préchargement d'une page de liste (RM4274).
+ *
+ * @param  array|null $set Nouveau contenu (null : lecture)
+ * @return array           ['links' => fk_message => lignes, 'labels' => "type:id" => HTML]
+ */
+function mmimailPreloadRegistry($set = null)
+{
+	static $reg = array('links' => array(), 'labels' => array());
+	if ($set !== null) {
+		$reg = $set;
+	}
+
+	return $reg;
+}
+
+/**
+ * Comment rendre une fiche sans la recharger : table, libellé, page, icône (RM4274).
+ *
+ * @return array type => [table, expression SQL du libellé, URL avec %d, picto]
+ */
+function mmimailLightTypes()
+{
+	return array(
+		'societe'        => array('societe', 's.nom', '/societe/card.php?socid=%d', 'company'),
+		// Contact : prénom et nom séparés, assemblés par dolGetFirstLastname() selon le
+		// réglage de l'instance (MAIN_FIRSTNAME_NAME_POSITION), comme getNomUrl().
+		'socpeople'      => array('socpeople', "s.firstname AS fn, s.lastname", '/contact/card.php?id=%d', 'contact'),
+		'projet'         => array('projet', 's.ref', '/projet/card.php?id=%d', 'project'),
+		'propal'         => array('propal', 's.ref', '/comm/propal/card.php?id=%d', 'propal'),
+		'commande'       => array('commande', 's.ref', '/commande/card.php?id=%d', 'order'),
+		'facture'        => array('facture', 's.ref', '/compta/facture/card.php?facid=%d', 'bill'),
+		'order_supplier' => array('commande_fournisseur', 's.ref', '/fourn/commande/card.php?id=%d', 'supplier_order'),
+		'shipping'       => array('expedition', 's.ref', '/expedition/card.php?id=%d', 'dolly'),
+		'ticket'         => array('ticket', 's.ref', '/ticket/card.php?id=%d', 'ticket'),
+	);
+}
+
+/**
+ * Précharge les rattachements d'une page de liste et le libellé de leurs fiches
+ * (RM4274) : une requête pour les liens, une par type de fiche, au lieu d'une
+ * requête par message et d'un chargement complet par fiche (1,1 s pour 200
+ * lignes sur la recette). Les vues d'un seul email n'appellent pas cette
+ * fonction et gardent le lien complet de Dolibarr, avec son infobulle.
+ *
+ * @param  DoliDB $db  Base
+ * @param  int[]  $ids Messages de la page
+ * @return void
+ */
+function mmimailPreloadLinks($db, array $ids)
+{
+	$ids = array_values(array_filter(array_map('intval', $ids)));
+	$reg = array('links' => array(), 'labels' => array());
+	if (empty($ids)) {
+		mmimailPreloadRegistry($reg);
+		return;
+	}
+	$documents = mmimailDocumentTypes();
+	$res = $db->query("SELECT fk_message, element_type, fk_element, GROUP_CONCAT(DISTINCT matched_by) matched_by"
+		." FROM ".MAIN_DB_PREFIX."mmimail_message_link WHERE fk_message IN (".implode(',', $ids).") AND element_type <> 'user'"
+		." GROUP BY fk_message, element_type, fk_element");
+	$parType = array();
+	foreach ($ids as $id) {
+		$reg['links'][$id] = array();
+	}
+	while ($res && ($o = $db->fetch_object($res))) {
+		$reg['links'][(int) $o->fk_message][] = array('element_type' => $o->element_type, 'fk_element' => (int) $o->fk_element,
+			'matched_by' => $o->matched_by);
+		$parType[$o->element_type][(int) $o->fk_element] = true;
+	}
+	foreach ($reg['links'] as $id => $rows) {
+		usort($rows, function ($a, $b) use ($documents) {
+			$rankA = in_array($a['element_type'], $documents, true) ? 0 : ($a['element_type'] === 'societe' ? 1 : 2);
+			$rankB = in_array($b['element_type'], $documents, true) ? 0 : ($b['element_type'] === 'societe' ? 1 : 2);
+			return $rankA <=> $rankB;
+		});
+		$reg['links'][$id] = $rows;
+	}
+	$types = mmimailLightTypes();
+	foreach ($parType as $type => $set) {
+		if (!isset($types[$type])) {
+			continue;   // type sans rendu direct : lien complet, comme avant
+		}
+		list($table, $libelle, $url, $picto) = $types[$type];
+		$r = $db->query("SELECT s.rowid, ".$libelle." AS lib FROM ".MAIN_DB_PREFIX.$table." s WHERE s.rowid IN (".implode(',', array_keys($set)).")");
+		while ($r && ($o = $db->fetch_object($r))) {
+			$lib = trim((string) ($type === 'socpeople' ? dolGetFirstLastname((string) $o->fn, (string) $o->lib) : $o->lib));
+			$reg['labels'][$type.':'.(int) $o->rowid] = '<a href="'.dol_buildpath(sprintf($url, (int) $o->rowid), 1).'" class="classfortooltip" title="'
+				.dol_escape_htmltag($lib).'">'.img_picto('', $picto, 'class="pictofixedwidth"').dol_escape_htmltag($lib).'</a>';
+		}
+	}
+	mmimailPreloadRegistry($reg);
 }
 

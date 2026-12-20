@@ -187,8 +187,16 @@ class ActionsMmimail
 			return 0;
 		}
 
+		$lignesPage = array();
+		while ($o = $this->db->fetch_object($resql)) {
+			$lignesPage[] = $o;
+		}
+		// Rattachements de la page préchargés (RM4274).
+		mmimailPreloadLinks($this->db, array_map(function ($o) {
+			return (int) $o->rowid;
+		}, $lignesPage));
 		$rows = array();
-		while ($obj = $this->db->fetch_object($resql)) {
+		foreach ($lignesPage as $obj) {
 			// Le correspondant n'est pas l'expéditeur : sur un envoi, c'est le
 			// destinataire. Afficher l'expéditeur montrait le nom du commercial
 			// sur tous les emails sortants (RM3406).

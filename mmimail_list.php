@@ -135,8 +135,17 @@ $columnFilters = array(
 // Les lignes prennent la forme commune des échanges, puis c'est LE rendu du socle
 // qui les affiche — le même que l'onglet d'une fiche. Deux tableaux écrits à la
 // main auraient divergé à la première colonne ajoutée (RM3377).
-$rows = array();
+$lignesPage = array();
 while ($resql && ($obj = $db->fetch_object($resql))) {
+	$lignesPage[] = $obj;
+}
+// Rattachements de toute la page en une requête, libellés en une par type de
+// fiche (RM4274) : chaque fiche était rechargée en entier, 1,1 s pour 200 lignes.
+mmimailPreloadLinks($db, array_map(function ($o) {
+	return (int) $o->rowid;
+}, $lignesPage));
+$rows = array();
+foreach ($lignesPage as $obj) {
 	// Une seule résolution des deux côtés par ligne : l'appeler deux fois
 	// doublerait les requêtes de la page.
 	$sides = mmimailSidesOf($db, (int) $obj->rowid);
