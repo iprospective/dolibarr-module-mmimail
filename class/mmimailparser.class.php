@@ -434,6 +434,24 @@ class MmimailParser
 	}
 
 	/**
+	 * Fins de ligne normalisées, espaces de fin de ligne retirés, lignes vides en
+	 * cascade réduites à une (RM4285). Sert à l'enregistrement ET à l'affichage :
+	 * les emails déjà enregistrés avec des fins de ligne mélangées s'affichent
+	 * correctement sans réécrire la base.
+	 *
+	 * @param  string $text Texte
+	 * @return string
+	 */
+	public static function normalizeText($text)
+	{
+		$text = str_replace(array("\r\n", "\r"), "\n", (string) $text);
+		$text = preg_replace('/[ \t]+$/m', '', $text);
+		$text = preg_replace('/\n{3,}/', "\n\n", $text);
+
+		return trim($text);
+	}
+
+	/**
 	 * Convertit du HTML en texte lisible : la mise en forme disparaît, la
 	 * structure (paragraphes, listes, liens) reste compréhensible.
 	 *
@@ -445,6 +463,26 @@ class MmimailParser
 		$html = (string) $html;
 		if (trim($html) === '') {
 			return '';
+		}
+
+		// En HTML, un retour à la ligne du SOURCE n'est qu'un espace : seuls les
+		// <br> et les fins de bloc font des sauts. Le garder doublait chaque saut
+		// (« <br>\r\n » → deux lignes) : 73 397 emails repris de l'agenda (RM4285).
+		// Le contenu d'un <pre> garde ses retours à la ligne.
+		if (preg_match('#<[a-z!/][^>]*>#i', $html)) {
+			$parts = preg_split('#(<pre\b[^>]*>.*?</pre>)#is', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
+			foreach ($parts as $i => $part) {
+				if (preg_match('#^<pre\b#i', $part)) {
+					// Un bloc préformaté commence et finit sur sa propre ligne.
+					$parts[$i] = "<br>".$part."<br>";
+					continue;
+				}
+				$part = preg_replace('/\r\n|\r|\n/', ' ', $part);
+				// Les espaces autour d'une balise qui fait un saut ne sont pas du
+				// texte : sans cela, chaque ligne commençait par un espace.
+				$parts[$i] = preg_replace('#[ \t]*(</?(?:br|p|div|tr|li|h[1-6]|ul|ol|table)\b[^>]*>)[ \t]*#i', '$1', $part);
+			}
+			$html = implode('', $parts);
 		}
 
 		// Ce qui ne se lit pas part en premier, contenu compris.
@@ -463,7 +501,10 @@ class MmimailParser
 		}, $html);
 
 		// Les balises de bloc deviennent des sauts de ligne, les cellules des espaces.
-		$html = preg_replace('#<(br|/p|/div|/tr|/li|/h[1-6])\b[^>]*>#i', "\n", $html);
+		// Une fin de paragraphe ou de titre laisse une ligne vide ; un <br>, une fin
+		// de bloc ou de ligne de tableau, un simple saut (RM4285).
+		$html = preg_replace('#</(p|h[1-6])\b[^>]*>#i', "\n\n", $html);
+		$html = preg_replace('#<(br|/div|/tr|/li)\b[^>]*>#i', "\n", $html);
 		$html = preg_replace('#<li\b[^>]*>#i', "\n- ", $html);
 		$html = preg_replace('#</t[dh]>#i', "\t", $html);
 
@@ -548,10 +589,7 @@ class MmimailParser
 	{
 		$maxBytes = (int) ($maxBytes ?: getDolGlobalInt('MMIMAIL_BODY_MAX_BYTES', 65536));
 
-		$text = str_replace(array("\r\n", "\r"), "\n", (string) $text);
-		$text = preg_replace('/[ \t]+$/m', '', $text);
-		$text = preg_replace('/\n{3,}/', "\n\n", $text);
-		$text = trim($text);
+		$text = self::normalizeText($text);
 
 		$truncated = false;
 		if ($maxBytes > 0 && strlen($text) > $maxBytes) {

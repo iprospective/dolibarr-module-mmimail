@@ -285,7 +285,10 @@ if ($original !== null && $original['html'] !== '') {
 	// Troisième paramètre à 1 : sans lui, l'échappement de Dolibarr remplace
 	// les retours à la ligne par des « \n » littéraux et le message devient
 	// illisible.
-	print dol_escape_htmltag($text, 0, 1);
+	// Normalisé à l'affichage (RM4285) : les emails repris de l'agenda avant la
+	// correction ont des fins de ligne mélangées et des sauts en cascade.
+	dol_include_once('/mmimail/class/mmimailparser.class.php');
+	print dol_escape_htmltag(MmimailParser::normalizeText($text), 0, 1);
 	print '</pre></div>';
 	if (!empty($message->is_truncated)) {
 		print '<div class="opacitymedium small">'.$langs->trans("MMIMailTruncated").'</div>';
