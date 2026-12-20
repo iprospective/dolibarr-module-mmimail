@@ -63,6 +63,15 @@ class InterfaceMmimailaddresses extends DolibarrTriggers
 			'COMPANY_DELETE' => 'societe',
 			'CONTACT_DELETE' => 'socpeople',
 			'USER_DELETE'    => 'user',
+			// Documents (RM4276) : un devis ou une commande supprimés laissaient leurs
+			// rattachements d'emails pointer dans le vide.
+			'PROPAL_DELETE'         => 'propal',
+			'ORDER_DELETE'          => 'commande',
+			'BILL_DELETE'           => 'facture',
+			'ORDER_SUPPLIER_DELETE' => 'order_supplier',
+			'SHIPPING_DELETE'       => 'shipping',
+			'TICKET_DELETE'         => 'ticket',
+			'PROJECT_DELETE'        => 'projet',
 		);
 
 		dol_include_once('/mmimail/class/mmimailmatcher.class.php');
