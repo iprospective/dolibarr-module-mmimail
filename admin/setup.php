@@ -184,6 +184,13 @@ if (!empty($rm4272Suggest)) {
 		.json_encode(implode(', ', array_keys($rm4272Suggest))).'; return false;').'">'.$langs->trans("MMIMailOwnDomainsAddSuggested").'</a>';
 }
 print '</td></tr>';
+// Grandes messageries (RM4272) : gérées dans un dictionnaire Dolibarr.
+dol_include_once('/mmimail/class/mmimailmatcher.class.php');
+$rm4272Dico = MmimailMatcher::publicDomainsFromDictionary(true);
+print '<tr class="oddeven"><td>'.$langs->trans("MMIMailDictPublicDomains").'<br><span class="opacitymedium small">'.$langs->trans("MMIMailPublicDomainsHelp").'</span></td>';
+print '<td>'.($rm4272Dico === null ? '<span class="warning">'.$langs->trans("MMIMailDictPublicDomainsMissing").'</span>'
+	: $langs->trans("MMIMailDictPublicDomainsCount", count($rm4272Dico)))
+	.' — <a href="'.DOL_URL_ROOT.'/admin/dict.php">'.$langs->trans("MMIMailDictPublicDomainsManage").'</a></td></tr>';
 print '<tr class="oddeven"><td>'.$langs->trans("MMIMailViewSource").'<br><span class="opacitymedium small">'.$langs->trans("MMIMailViewSourceHelp").'</span></td>';
 $current = mmimailViewSource(getDolGlobalString('MMIMAIL_VIEW_SOURCE', 'imap'));
 print '<td><select name="MMIMAIL_VIEW_SOURCE">';

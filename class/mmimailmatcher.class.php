@@ -51,7 +51,14 @@ class MmimailMatcher
 		'outlook.com', 'outlook.fr', 'live.fr', 'live.com', 'msn.com', 'yahoo.com', 'yahoo.fr',
 		'orange.fr', 'wanadoo.fr', 'free.fr', 'sfr.fr', 'neuf.fr', 'laposte.net', 'bbox.fr',
 		'numericable.fr', 'aol.com', 'icloud.com', 'me.com', 'mac.com', 'protonmail.com', 'proton.me',
-		'gmx.fr', 'gmx.com', 'club-internet.fr', 'voila.fr', 'aliceadsl.fr', 'dbmail.com');
+		'gmx.fr', 'gmx.com', 'club-internet.fr', 'voila.fr', 'aliceadsl.fr', 'dbmail.com',
+		// Complétés (RM4272) : variantes étrangères et fournisseurs d'accès historiques.
+		'gmail.fr', 'hotmail.co.uk', 'hotmail.be', 'hotmail.it', 'hotmail.es', 'hotmail.de', 'outlook.be',
+		'outlook.de', 'outlook.es', 'outlook.it', 'live.be', 'live.co.uk', 'windowslive.com', 'yahoo.co.uk',
+		'yahoo.de', 'yahoo.es', 'yahoo.it', 'ymail.com', 'rocketmail.com', 'aol.fr', 'gmx.de', 'gmx.net',
+		'web.de', 'mail.com', 'yandex.com', 'yandex.ru', 'zoho.com', 'tutanota.com', 'tuta.io', 'pm.me',
+		'skynet.be', 'bluewin.ch', 'orange.be', 'tiscali.fr', 'libertysurf.fr', 'noos.fr', 'cegetel.net',
+		'tele2.fr', '9online.fr', 'nordnet.fr', 'mailo.com', 'netcourrier.com');
 
 	/**
 	 * Constructeur
@@ -73,7 +80,10 @@ class MmimailMatcher
 	{
 		$domain = dol_strtolower(trim((string) $domain));
 		$extra = getDolGlobalString('MMIMAIL_PUBLIC_DOMAINS', '');
-		$list = self::$public_domains;
+		// Le dictionnaire « Messageries grand public » fait foi (RM4272) ; la liste
+		// intégrée n'est plus qu'un repli, tant que la table n'existe pas.
+		$dico = self::publicDomainsFromDictionary();
+		$list = ($dico === null) ? self::$public_domains : $dico;
 		foreach (explode(',', $extra) as $one) {
 			$one = dol_strtolower(trim($one));
 			if ($one !== '') {
@@ -82,6 +92,40 @@ class MmimailMatcher
 		}
 
 		return in_array($domain, $list, true);
+	}
+
+	/** Cache du dictionnaire, pour la durée de la requête. */
+	private static $dictionaryCache = false;
+
+	/**
+	 * Les domaines ACTIFS du dictionnaire des messageries grand public (RM4272).
+	 *
+	 * @param  bool $reset Relire
+	 * @return string[]|null Domaines, ou null si le dictionnaire n'existe pas encore
+	 */
+	public static function publicDomainsFromDictionary($reset = false)
+	{
+		global $db;
+		if (!$reset && self::$dictionaryCache !== false) {
+			return self::$dictionaryCache;
+		}
+		self::$dictionaryCache = null;
+		if (!is_object($db)) {
+			return null;
+		}
+		$res = $db->query("SELECT LOWER(code) AS d FROM ".MAIN_DB_PREFIX."c_mmimail_public_domain WHERE active = 1");
+		if (!$res) {
+			return null;
+		}
+		$out = array();
+		while ($o = $db->fetch_object($res)) {
+			$d = trim((string) $o->d);
+			if ($d !== '') {
+				$out[] = $d;
+			}
+		}
+
+		return self::$dictionaryCache = $out;
 	}
 
 	// ------------------------------------------------------------------

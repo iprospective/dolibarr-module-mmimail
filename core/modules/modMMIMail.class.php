@@ -108,7 +108,22 @@ class modMMIMail extends DolibarrModules
 				.':$user->rights->mmimail->message->read'
 				.':/mmimail/exchanges.php?objecttype='.$element.'&id=__ID__');
 		}
-		$this->dictionaries = array();
+		// Dictionnaire des messageries grand public (RM4272) : un domaine de ces
+		// fournisseurs n'appartient à aucun tiers ni à l'entreprise. Premier jeu :
+		// sql/data_mmimail_public_domain.sql.
+		$this->dictionaries = array(
+			'langs' => 'mmimail@mmimail',
+			'tabname' => array('c_mmimail_public_domain'),
+			'tablib' => array('MMIMailDictPublicDomains'),
+			'tabsql' => array('SELECT f.rowid as rowid, f.code, f.label, f.active FROM '.MAIN_DB_PREFIX.'c_mmimail_public_domain as f'),
+			'tabsqlsort' => array('code ASC'),
+			'tabfield' => array('code,label'),
+			'tabfieldvalue' => array('code,label'),
+			'tabfieldinsert' => array('code,label'),
+			'tabrowid' => array('rowid'),
+			'tabcond' => array(isModEnabled('mmimail')),
+			'tabhelp' => array(array('code' => 'MMIMailDictPublicDomainsCodeHelp', 'label' => 'MMIMailDictPublicDomainsLabelHelp')),
+		);
 		$this->boxes = array();
 
 		// Tâches planifiées. Déclarées DÉSACTIVÉES : elles seront activées quand
