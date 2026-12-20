@@ -93,7 +93,9 @@ MmimailTestRun::ok(mmimailFulltextCondition($db, $tag.'corps') !== '', 'un mot p
 MmimailTestRun::same('1', $trouve($tag.'corps'), 'un mot du corps');
 MmimailTestRun::same('2', $trouve($tag.'sujet'), 'un mot du sujet');
 MmimailTestRun::same('3', $trouve('c'.$tag.'adresse'), 'un mot de l\'adresse de l\'expéditeur');
-MmimailTestRun::same('1', $trouve($tag.'corps margelle'), 'plusieurs mots : tous requis');
+MmimailTestRun::same('1', $trouve($tag.'corps pour'), 'plusieurs mots : l\'expression exacte est trouvée');
+MmimailTestRun::same('', $trouve($tag.'corps margelle'), 'plusieurs mots : pas les mots épars (même sens que la recherche directe)');
+MmimailTestRun::same('2', $trouve($tag.'sujet du jour'), 'une expression avec un mot court (« du ») : recherche directe, exacte');
 MmimailTestRun::same('', $trouve($tag.'corps introuvablexyz'), 'un mot absent : rien');
 MmimailTestRun::same('1', $trouve($tag.'cor'), 'un début de mot suffit');
 MmimailTestRun::same('3', $trouve('c'.$tag.'adresse@exemple.example'), 'une adresse complète : recherche directe, même résultat');

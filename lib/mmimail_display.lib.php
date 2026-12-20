@@ -133,9 +133,9 @@ function mmimailFulltextReady($db)
  * Condition SQL d'une recherche par mots-clés servie par les index (RM4273), ou
  * '' si elle ne s'y prête pas (l'appelant garde alors la recherche directe).
  *
- * Tous les mots sont requis, chacun en début de mot (« devis » trouve « devis » et
- * « devisés », plus « antidevis » — c'est la seule différence avec la recherche
- * directe). Le corps et le sujet passent par leurs index ; l'expéditeur et les
+ * Un mot : en début de mot (« devis » trouve « devis » et « devisés », plus
+ * « antidevis » — c'est la seule différence avec la recherche directe). Plusieurs
+ * mots : l'expression exacte, comme avant, l'index ne servant qu'à présélectionner. Le corps et le sujet passent par leurs index ; l'expéditeur et les
  * destinataires par les adresses trouvées d'abord (comme RM4267).
  *
  * @param  DoliDB $db     Base
@@ -152,8 +152,19 @@ function mmimailFulltextCondition($db, $search)
 	$booleen = $db->escape(implode(' ', array_map(function ($m) {
 		return '+'.$m.'*';
 	}, $mots)));
-	$cond = "m.rowid IN (SELECT bb.fk_message FROM ".$P."mmimail_body bb WHERE MATCH(bb.body_text) AGAINST ('".$booleen."' IN BOOLEAN MODE))";
-	$cond .= " OR MATCH(m.subject) AGAINST ('".$booleen."' IN BOOLEAN MODE)";
+	$dansCorps = "m.rowid IN (SELECT bb.fk_message FROM ".$P."mmimail_body bb WHERE MATCH(bb.body_text) AGAINST ('".$booleen."' IN BOOLEAN MODE))";
+	$dansSujet = "MATCH(m.subject) AGAINST ('".$booleen."' IN BOOLEAN MODE)";
+	if (count($mots) > 1) {
+		// Plusieurs mots : la recherche d'avant trouvait l'EXPRESSION exacte
+		// (« couverture barres » à la suite : 4 emails sur la recette), pas les
+		// emails qui contiennent les deux mots n'importe où (13 421). L'index
+		// présélectionne les emails qui ont tous les mots, l'expression est
+		// vérifiée sur cette présélection seule — même sens, sans tout relire.
+		$expr = "'%".$db->escape($db->escapeforlike(trim(preg_replace('/\s+/u', ' ', (string) $search))))."%'";
+		$dansCorps = "(".$dansCorps." AND b.body_text LIKE ".$expr.")";
+		$dansSujet = "(".$dansSujet." AND m.subject LIKE ".$expr.")";
+	}
+	$cond = $dansCorps." OR ".$dansSujet;
 	// Une recherche d'un seul mot porte aussi sur les adresses (nom ou adresse
 	// de l'expéditeur et des destinataires), comme avant.
 	if (count($mots) === 1) {
