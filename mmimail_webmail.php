@@ -501,6 +501,14 @@ if ($openId > 0) {
 				print dol_escape_htmltag(implode(', ', $destinataires[$kind])).'</td></tr>';
 			}
 		}
+		// Le correspondant, avec son contact et son tiers (RM4271).
+		$correspondants = mmimailCorrespondents($db, (int) $openId);
+		if (!empty($correspondants)) {
+			print '<tr><td>'.$langs->trans(count($correspondants) > 1 ? 'MMIMailCorrespondents' : 'MMIMailCorrespondent').'</td><td>'
+				.implode('<br>', array_map(function ($c) use ($db) {
+					return mmimailCorrespondentHtml($db, $c);
+				}, $correspondants)).'</td></tr>';
+		}
 		print '<tr><td>'.$langs->trans("MMIMailLinkedTo").'</td><td>'.mmimailLinksToHtml($db, (int) $openId, 10).'</td></tr>';
 		// Rendez-vous déjà créés depuis ce message (RM4259).
 		$evenements = $calendrier->eventsOf((int) $openId);

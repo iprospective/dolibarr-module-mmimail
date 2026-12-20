@@ -968,3 +968,157 @@ function mmimailEventsHtml($db, $events)
 
 	return implode('<br>', $lignes);
 }
+
+/**
+ * Nos propres adresses (RM4271) : celles rattachées à un utilisateur, celles des
+ * boîtes collectées et celles des fiches utilisateur. Jamais proposées comme
+ * correspondant : un envoi proposait de « créer un contact »… pour nous.
+ *
+ * @param  DoliDB $db    Base
+ * @param  bool   $reset Relire (une boîte vient d'être ajoutée)
+ * @return array         email en minuscules => true
+ */
+function mmimailOwnEmails($db, $reset = false)
+{
+	static $cache = null;
+	if ($cache !== null && !$reset) {
+		return $cache;
+	}
+	$cache = array();
+	$P = MAIN_DB_PREFIX;
+	foreach (array("SELECT LOWER(a.email) AS e FROM ".$P."mmimail_address_link l INNER JOIN ".$P."mmimail_address a ON a.rowid = l.fk_address WHERE l.element_type = 'user'",
+		"SELECT LOWER(email) AS e FROM ".$P."mmimail_account",
+		"SELECT LOWER(imap_login) AS e FROM ".$P."mmimail_account",
+		"SELECT LOWER(email) AS e FROM ".$P."user WHERE email IS NOT NULL AND email <> ''") as $sql) {
+		$res = $db->query($sql);
+		while ($res && ($o = $db->fetch_object($res))) {
+			$e = trim((string) $o->e);
+			if ($e !== '' && strpos($e, '@') !== false) {
+				$cache[$e] = true;
+			}
+		}
+	}
+
+	return $cache;
+}
+
+/**
+ * Les correspondants d'un message, avec leurs contacts et tiers (RM4271).
+ *
+ * Correspondant = l'expéditeur d'un email reçu, les destinataires (à, copie)
+ * d'un envoi ; nos propres adresses en sont exclues. Pour chacun : les contacts
+ * Dolibarr qui portent l'adresse (rattachement d'adresse, ou email de la fiche),
+ * et les tiers — celui du contact, sinon celui de l'adresse ou du domaine.
+ *
+ * @param  DoliDB $db         Base
+ * @param  int    $fk_message Message
+ * @return array              Liste de ['email', 'name', 'address_id', 'contacts' => [ids], 'societes' => [ids]]
+ */
+function mmimailCorrespondents($db, $fk_message)
+{
+	$P = MAIN_DB_PREFIX;
+	$own = mmimailOwnEmails($db);
+	$res = $db->query("SELECT m.direction, a.rowid, a.email, a.display_name_last AS name FROM ".$P."mmimail_message m"
+		." INNER JOIN ".$P."mmimail_address a ON a.rowid = m.fk_sender_address WHERE m.rowid = ".(int) $fk_message);
+	$msg = $res ? $db->fetch_object($res) : null;
+	if (!$msg) {
+		return array();
+	}
+	$candidats = array();
+	if ((string) $msg->direction === 'out') {
+		$res = $db->query("SELECT a.rowid, a.email, a.display_name_last AS name FROM ".$P."mmimail_recipient r"
+			." INNER JOIN ".$P."mmimail_address a ON a.rowid = r.fk_address"
+			." WHERE r.fk_message = ".(int) $fk_message." AND r.kind IN ('to', 'cc') ORDER BY r.kind DESC, r.rowid");
+		while ($res && ($o = $db->fetch_object($res))) {
+			$candidats[] = $o;
+		}
+	} else {
+		$candidats[] = $msg;
+	}
+
+	dol_include_once('/mmimail/class/mmimaildirectory.class.php');
+	$carnet = new MmimailDirectory($db);
+	$out = array();
+	$vus = array();
+	foreach ($candidats as $c) {
+		$email = strtolower(trim((string) $c->email));
+		if ($email === '' || isset($own[$email]) || isset($vus[$email])) {
+			continue;
+		}
+		$vus[$email] = true;
+		$contacts = array();
+		$societes = array();
+		$q = "SELECT DISTINCT sp.rowid, sp.fk_soc FROM ".$P."socpeople sp WHERE sp.statut = 1 AND sp.entity IN (".getEntity('contact').")"
+			." AND (LOWER(sp.email) = '".$db->escape($email)."'"
+			." OR sp.rowid IN (SELECT l.fk_element FROM ".$P."mmimail_address_link l WHERE l.element_type = 'socpeople' AND l.fk_address = ".(int) $c->rowid."))"
+			." ORDER BY sp.rowid LIMIT 5";
+		$r = $db->query($q);
+		while ($r && ($o = $db->fetch_object($r))) {
+			$contacts[] = (int) $o->rowid;
+			if ((int) $o->fk_soc > 0) {
+				$societes[(int) $o->fk_soc] = true;
+			}
+		}
+		if (empty($societes)) {
+			$r = $db->query("SELECT l.fk_element FROM ".$P."mmimail_address_link l WHERE l.element_type = 'societe' AND l.fk_address = ".(int) $c->rowid." LIMIT 5");
+			while ($r && ($o = $db->fetch_object($r))) {
+				$societes[(int) $o->fk_element] = true;
+			}
+			$r = $db->query("SELECT s.rowid FROM ".$P."societe s WHERE LOWER(s.email) = '".$db->escape($email)."' AND s.entity IN (".getEntity('societe').") LIMIT 5");
+			while ($r && ($o = $db->fetch_object($r))) {
+				$societes[(int) $o->rowid] = true;
+			}
+			if (empty($societes)) {
+				$devine = (int) $carnet->guessThirdparty($email);
+				if ($devine > 0) {
+					$societes[$devine] = true;
+				}
+			}
+		}
+		$out[] = array('email' => $email, 'name' => (string) $c->name, 'address_id' => (int) $c->rowid,
+			'contacts' => $contacts, 'societes' => array_keys($societes));
+	}
+
+	return $out;
+}
+
+/**
+ * Un correspondant en HTML : son adresse, puis son contact et son tiers (RM4271).
+ * Le contact est montré pour lui-même — la ligne « Rattaché à » dédoublonne sur le
+ * texte et le cachait derrière un tiers du même nom.
+ *
+ * @param  DoliDB $db Base
+ * @param  array  $c  Élément de mmimailCorrespondents()
+ * @return string     HTML
+ */
+function mmimailCorrespondentHtml($db, $c)
+{
+	global $langs;
+
+	$qui = dol_escape_htmltag($c['name'] !== '' ? $c['name'].' <'.$c['email'].'>' : $c['email']);
+	$parts = array();
+	foreach ($c['contacts'] as $id) {
+		$h = mmimailElementLink($db, 'socpeople', (int) $id);
+		if ($h !== '') {
+			$parts[] = $h;
+		}
+	}
+	$soc = array();
+	foreach ($c['societes'] as $id) {
+		$h = mmimailElementLink($db, 'societe', (int) $id);
+		if ($h !== '') {
+			$soc[] = $h;
+		}
+	}
+	$html = '<span class="nowraponall">'.$qui.'</span>';
+	if (!empty($parts)) {
+		$html .= ' — '.implode(', ', $parts).(!empty($soc) ? ' <span class="opacitymedium">('.implode(', ', $soc).')</span>' : '');
+	} elseif (!empty($soc)) {
+		$html .= ' — '.implode(', ', $soc).' <span class="opacitymedium small">'.$langs->trans("MMIMailNoContactYet").'</span>';
+	} else {
+		$html .= ' <span class="opacitymedium small">'.$langs->trans("MMIMailUnknownCorrespondent").'</span>';
+	}
+
+	return $html;
+}
+

@@ -387,3 +387,7 @@ MMIMailMessageNotFound=Ce message n'existe plus dans l'index.
 MMIMailReadOnlyBox=Boîte en lecture seule : aucune action sur le serveur.
 MMIMailReadOnlyBoxHint=Cette boîte est en lecture seule. Pour marquer, déplacer ou supprimer, un administrateur coche « autoriser l'écriture » sur la fiche du compte.
 MMIMailAttachmentPreviewFailed=Aperçu impossible : le contenu ne correspond pas au type annoncé. Utilisez « Télécharger ».
+MMIMailCorrespondent=Correspondant
+MMIMailCorrespondents=Correspondants
+MMIMailNoContactYet=(pas encore de contact)
+MMIMailUnknownCorrespondent=(ni contact ni tiers connu)
