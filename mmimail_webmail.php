@@ -335,6 +335,10 @@ $avecEvenement = $calendrier->countEventsFor(array_map(function ($o) {
 	return (int) $o->rowid;
 }, $lignesPage));
 
+// Rattachements de la page préchargés (RM4274).
+mmimailPreloadLinks($db, array_map(function ($o) {
+	return (int) $o->rowid;
+}, $lignesPage));
 $rows = array();
 foreach ($lignesPage as $obj) {
 	$sides = mmimailSidesOf($db, (int) $obj->rowid, $obj->direction);
