@@ -31,6 +31,8 @@ dol_include_once('/mmimail/class/mmimaildomain.class.php');
 /**
  * Lecture directe d'un dossier IMAP, croisée avec l'index.
  */
+dol_include_once('/mmimail/class/mmimailmatcher.class.php');
+
 class MmimailLive
 {
 	/**
@@ -272,8 +274,9 @@ class MmimailLive
 			}
 			$email = isset($l['from']) ? (string) $l['from'] : '';
 			$domaine = MmimailDomain::domainOf($email);
-			// Les domaines de l'entreprise ne sont pas « à déclarer » (RM4272).
-			if ($domaine === '' || MmimailDomain::isOwn($domaine)) {
+			// Ni les domaines de l'entreprise, ni les grandes messageries (gmail.com,
+			// orange.fr…) ne sont « à déclarer » : aucun n'appartient à un tiers (RM4272).
+			if ($domaine === '' || MmimailDomain::isOwn($domaine) || MmimailMatcher::isPublicDomain($domaine)) {
 				continue;
 			}
 			if (!isset($out[$domaine])) {
