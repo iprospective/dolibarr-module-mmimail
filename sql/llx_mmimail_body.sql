@@ -1,5 +1,5 @@
 -- Corps nettoyé, en table séparée pour garder llx_mmimail_message étroite.
--- L'index FULLTEXT est créé APRÈS la reprise de l'historique (RM3336).
+-- Index plein texte : llx_mmimail_body.key.sql (RM4273).
 CREATE TABLE llx_mmimail_body(
 	fk_message integer PRIMARY KEY NOT NULL,
 	body_text mediumtext,
