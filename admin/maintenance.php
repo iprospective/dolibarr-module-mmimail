@@ -125,6 +125,17 @@ if ($action === 'test' && $accountId > 0) {
 	header('Location: '.$self);
 	exit;
 }
+// Rattachements vers des fiches disparues (RM4276) : retirés sur confirmation.
+if ($action === 'confirm_orphans' && $confirm === 'yes') {
+	$res = $maintenance->orphanLinks(true);
+	if ($res === -1) {
+		setEventMessages($maintenance->error, null, 'errors');
+	} else {
+		setEventMessages($langs->trans('MMIMailMaintOrphansDone', array_sum($res)), null, 'mesgs');
+	}
+	header('Location: '.$self);
+	exit;
+}
 if ($action === 'confirm_tables' && $confirm === 'yes') {
 	$module = new modMMIMail($db);
 	$before = array_merge($module->missingTables(), $module->missingIndexes());
@@ -182,6 +193,10 @@ if ($action === 'linkdomains') {
 if ($action === 'unlock' && $jobId > 0) {
 	print $form->formconfirm($self.'?jobid='.$jobId, $langs->trans('MMIMailMaintUnlock'),
 		$langs->trans('MMIMailMaintUnlockQuestion'), 'confirm_unlock', '', 'yes', 1);
+}
+if ($action === 'orphans') {
+	print $form->formconfirm($self, $langs->trans('MMIMailMaintOrphans'),
+		$langs->trans('MMIMailMaintOrphansQuestion'), 'confirm_orphans', '', 'yes', 1);
 }
 if ($action === 'tables') {
 	print $form->formconfirm($self, $langs->trans('MMIMailMaintTables'),
@@ -295,6 +310,25 @@ if (empty($missingTables)) {
 	print info_admin($langs->trans('MMIMailMaintTablesMissing', implode(', ', $missingTables)), 0, 0, 'warning');
 	print '<div class="tabsAction"><a class="butAction" href="'.$self.'?action=tables&token='.newToken().'">'
 		.$langs->trans('MMIMailMaintTablesApply').'</a></div>';
+}
+
+// ── Rattachements orphelins (RM4276) ───────────────────────────────────────
+
+print load_fiche_titre($langs->trans('MMIMailMaintOrphans'), '', '');
+$orphelins = $maintenance->orphanLinks(false);
+if ($orphelins === -1) {
+	print info_admin(dol_escape_htmltag($maintenance->error), 0, 0, 'error');
+} elseif (empty($orphelins)) {
+	print '<p>'.img_picto('', 'tick').' '.$langs->trans('MMIMailMaintOrphansNone').'</p>';
+} else {
+	$detail = array();
+	foreach ($orphelins as $k => $n) {
+		list($table, $type) = explode(':', $k);
+		$detail[] = $type.' ('.($table === 'mmimail_message_link' ? $langs->trans('MMIMailMaintOrphansMessages') : $langs->trans('MMIMailMaintOrphansAddresses')).') : '.(int) $n;
+	}
+	print info_admin($langs->trans('MMIMailMaintOrphansFound', array_sum($orphelins)).'<br>'.dol_escape_htmltag(implode(' · ', $detail)), 0, 0, 'warning');
+	print '<div class="tabsAction"><a class="butAction" href="'.$self.'?action=orphans&token='.newToken().'">'
+		.$langs->trans('MMIMailMaintOrphansApply').'</a></div>';
 }
 
 // ── Descripteur ────────────────────────────────────────────────────────────

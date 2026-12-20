@@ -338,6 +338,52 @@ class MmimailMaintenance
 
 	// ── Indicateurs ──────────────────────────────────────────────────────────
 
+	/** Table Dolibarr de chaque type de fiche rattachable (RM4276). */
+	const ELEMENT_TABLES = array(
+		'societe' => array('societe', 'rowid'), 'socpeople' => array('socpeople', 'rowid'), 'user' => array('user', 'rowid'),
+		'projet' => array('projet', 'rowid'), 'propal' => array('propal', 'rowid'), 'commande' => array('commande', 'rowid'),
+		'facture' => array('facture', 'rowid'), 'order_supplier' => array('commande_fournisseur', 'rowid'),
+		'shipping' => array('expedition', 'rowid'), 'ticket' => array('ticket', 'rowid'),
+	);
+
+	/**
+	 * Les rattachements (messages et adresses) vers une fiche Dolibarr qui n'existe
+	 * plus (RM4276) : supprimée avant que les triggers ne la suivent, ou hors
+	 * Dolibarr. Aucune clé étrangère ne peut les empêcher — un rattachement vise
+	 * n'importe quel type de fiche.
+	 *
+	 * @param  bool  $purge      Les retirer (sinon : compter seulement)
+	 * @param  int[] $onlyMessages Restreindre aux rattachements de ces messages (tests)
+	 * @return array              "table:type" => nombre ; -1 si erreur
+	 */
+	public function orphanLinks($purge = false, $onlyMessages = null)
+	{
+		$restreint = ($onlyMessages === null) ? '' : " AND x.fk_message IN (".implode(',', array_map('intval', (array) $onlyMessages) ?: array(0)).")";
+		$out = array();
+		foreach (($onlyMessages === null ? array('mmimail_message_link', 'mmimail_address_link') : array('mmimail_message_link')) as $table) {
+			foreach (self::ELEMENT_TABLES as $type => $def) {
+				$where = " FROM ".MAIN_DB_PREFIX.$table." x WHERE x.element_type = '".$this->db->escape($type)."'"
+					." AND NOT EXISTS (SELECT 1 FROM ".MAIN_DB_PREFIX.$def[0]." f WHERE f.".$def[1]." = x.fk_element)".$restreint;
+				$res = $this->db->query("SELECT COUNT(*) n".$where);
+				if (!$res) {
+					$this->error = $this->db->lasterror();
+					return -1;
+				}
+				$n = (int) $this->db->fetch_object($res)->n;
+				if ($n === 0) {
+					continue;
+				}
+				$out[$table.':'.$type] = $n;
+				if ($purge && !$this->db->query("DELETE x".$where)) {
+					$this->error = $this->db->lasterror();
+					return -1;
+				}
+			}
+		}
+
+		return $out;
+	}
+
 	/**
 	 * Quelques chiffres pour juger de l'état d'un coup d'œil.
 	 *

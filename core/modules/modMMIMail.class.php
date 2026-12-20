@@ -328,8 +328,8 @@ class modMMIMail extends DolibarrModules
 	}
 
 	/**
-	 * Les index plein texte déclarés dans sql/*.key.sql et absents de la base
-	 * (RM4273). La Maintenance ne voyait que les tables : un index ajouté à une
+	 * Les index plein texte déclarés dans sql/*.key.sql, et les clés étrangères de
+	 * sql/update_*.sql (RM4276), absents de la base (RM4273). La Maintenance ne voyait que les tables : un index ajouté à une
 	 * table existante n'était jamais créé hors réactivation.
 	 *
 	 * @return string[] « table.index » manquants
@@ -346,6 +346,20 @@ class modMMIMail extends DolibarrModules
 			}
 			foreach ($m as $one) {
 				$res = $this->db->query("SHOW INDEX FROM ".MAIN_DB_PREFIX.$one[1]." WHERE Key_name = '".$this->db->escape($one[2])."'");
+				if (!$res || $this->db->num_rows($res) === 0) {
+					$missing[] = $one[1].'.'.$one[2];
+				}
+			}
+		}
+		// Clés étrangères (RM4276) : déclarées dans sql/update_*.sql, jouées après la purge des orphelins.
+		foreach ((array) glob(dirname(__FILE__).'/../../sql/update_*.sql') as $file) {
+			if (!preg_match_all('/ALTER TABLE llx_(\\w+) ADD CONSTRAINT (\\w+) FOREIGN KEY/i', (string) file_get_contents($file), $m, PREG_SET_ORDER)) {
+				continue;
+			}
+			foreach ($m as $one) {
+				$res = $this->db->query("SELECT 1 FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()"
+					." AND TABLE_NAME = '".$this->db->escape(MAIN_DB_PREFIX.$one[1])."' AND CONSTRAINT_NAME = '".$this->db->escape($one[2])."'"
+					." AND CONSTRAINT_TYPE = 'FOREIGN KEY'");
 				if (!$res || $this->db->num_rows($res) === 0) {
 					$missing[] = $one[1].'.'.$one[2];
 				}
