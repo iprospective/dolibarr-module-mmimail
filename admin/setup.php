@@ -35,6 +35,16 @@ if ($action == 'setconst' && !empty($user->admin)) {
 	foreach (array('MMIMAIL_EXCLUDED_FOLDERS_DEFAULT', 'MMIMAIL_BODY_MAX_BYTES', 'MMIMAIL_FETCH_BATCH') as $const) {
 		dolibarr_set_const($db, $const, GETPOST($const, 'alphanohtml'), 'chaine', 0, '', $conf->entity);
 	}
+	// Domaines de l'entreprise (RM4272) : normalisés un par un, le reste est ignoré.
+	dol_include_once('/mmimail/class/mmimaildomain.class.php');
+	$propres = array();
+	foreach (preg_split('/[\s,;]+/', GETPOST('MMIMAIL_OWN_DOMAINS', 'alphanohtml'), -1, PREG_SPLIT_NO_EMPTY) as $raw) {
+		$d = MmimailDomain::normalize($raw);
+		if ($d !== '') {
+			$propres[$d] = true;
+		}
+	}
+	dolibarr_set_const($db, 'MMIMAIL_OWN_DOMAINS', implode(', ', array_keys($propres)), 'chaine', 0, '', $conf->entity);
 	// Source d'affichage d'un message (RM4101) : seules les valeurs connues passent.
 	$viewSource = GETPOST('MMIMAIL_VIEW_SOURCE', 'aZ09');
 	if (in_array($viewSource, array('imap', 'indexed'), true)) {
@@ -159,6 +169,21 @@ print '<td><input type="number" name="MMIMAIL_BODY_MAX_BYTES" value="'.dol_escap
 
 print '<tr class="oddeven"><td>'.$langs->trans("MMIMailFetchBatch").'</td>';
 print '<td><input type="number" name="MMIMAIL_FETCH_BATCH" value="'.dol_escape_htmltag(getDolGlobalString('MMIMAIL_FETCH_BATCH', '200')).'"></td></tr>';
+// Domaines de l'entreprise (RM4272), avec ceux qu'on propose d'y ajouter.
+dol_include_once('/mmimail/class/mmimaildomain.class.php');
+$rm4272Suggest = (new MmimailDomain($db))->suggestOwnDomains();
+print '<tr class="oddeven"><td>'.$langs->trans("MMIMailOwnDomains").'<br><span class="opacitymedium small">'.$langs->trans("MMIMailOwnDomainsHelp").'</span></td>';
+print '<td><input type="text" class="minwidth400" id="MMIMAIL_OWN_DOMAINS" name="MMIMAIL_OWN_DOMAINS" value="'.dol_escape_htmltag(getDolGlobalString('MMIMAIL_OWN_DOMAINS')).'">';
+if (!empty($rm4272Suggest)) {
+	$liste = array();
+	foreach ($rm4272Suggest as $d => $n) {
+		$liste[] = dol_escape_htmltag($d).' <span class="opacitymedium">('.((int) $n).')</span>';
+	}
+	print '<br><span class="small">'.$langs->trans("MMIMailOwnDomainsSuggested").' '.implode(', ', $liste).'</span>';
+	print ' <a href="#" class="small" onclick="'.dol_escape_htmltag('var i = document.getElementById("MMIMAIL_OWN_DOMAINS"); i.value = (i.value ? i.value + ", " : "") + '
+		.json_encode(implode(', ', array_keys($rm4272Suggest))).'; return false;').'">'.$langs->trans("MMIMailOwnDomainsAddSuggested").'</a>';
+}
+print '</td></tr>';
 print '<tr class="oddeven"><td>'.$langs->trans("MMIMailViewSource").'<br><span class="opacitymedium small">'.$langs->trans("MMIMailViewSourceHelp").'</span></td>';
 $current = mmimailViewSource(getDolGlobalString('MMIMAIL_VIEW_SOURCE', 'imap'));
 print '<td><select name="MMIMAIL_VIEW_SOURCE">';

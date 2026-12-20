@@ -150,6 +150,78 @@ class MmimailDomain
 	}
 
 	/**
+	 * Les domaines de l'entreprise qui utilise l'ERP (RM4272), réglage
+	 * MMIMAIL_OWN_DOMAINS : jamais déclarés pour un tiers, et toute adresse de ces
+	 * domaines — sous-domaines compris — est « nous ».
+	 *
+	 * @return string[] Domaines normalisés
+	 */
+	public static function ownDomains()
+	{
+		$out = array();
+		foreach (preg_split('/[\s,;]+/', getDolGlobalString('MMIMAIL_OWN_DOMAINS', ''), -1, PREG_SPLIT_NO_EMPTY) as $raw) {
+			$d = self::normalize($raw);
+			if ($d !== '') {
+				$out[$d] = true;
+			}
+		}
+
+		return array_keys($out);
+	}
+
+	/**
+	 * Ce domaine, ou le domaine de cette adresse, est-il à l'entreprise ?
+	 * « mail.exemple.fr » l'est si « exemple.fr » est déclaré.
+	 *
+	 * @param  string   $domainOrEmail Domaine ou adresse
+	 * @param  string[] $own           Domaines de l'entreprise (défaut : le réglage)
+	 * @return bool
+	 */
+	public static function isOwn($domainOrEmail, $own = null)
+	{
+		$v = (string) $domainOrEmail;
+		$d = strpos($v, '@') !== false ? self::domainOf($v) : self::normalize($v);
+		if ($d === '') {
+			return false;
+		}
+		foreach (($own === null ? self::ownDomains() : (array) $own) as $o) {
+			if ($d === $o || substr($d, -strlen('.'.$o)) === '.'.$o) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Domaines à PROPOSER comme domaines de l'entreprise : ceux des boîtes
+	 * collectées et des utilisateurs, hors messageries publiques et hors ceux déjà
+	 * déclarés. Une proposition, jamais posée seule.
+	 *
+	 * @return array domaine => nombre d'adresses
+	 */
+	public function suggestOwnDomains()
+	{
+		dol_include_once('/mmimail/class/mmimailmatcher.class.php');
+		$own = self::ownDomains();
+		$out = array();
+		foreach (array("SELECT email AS e FROM ".MAIN_DB_PREFIX."mmimail_account", "SELECT imap_login AS e FROM ".MAIN_DB_PREFIX."mmimail_account",
+			"SELECT email AS e FROM ".MAIN_DB_PREFIX."user WHERE statut = 1 AND email IS NOT NULL AND email <> ''") as $sql) {
+			$res = $this->db->query($sql);
+			while ($res && ($o = $this->db->fetch_object($res))) {
+				$d = self::domainOf((string) $o->e);
+				if ($d === '' || MmimailMatcher::isPublicDomain($d) || self::isOwn($d, $own)) {
+					continue;
+				}
+				$out[$d] = (isset($out[$d]) ? $out[$d] : 0) + 1;
+			}
+		}
+		arsort($out);
+
+		return $out;
+	}
+
+	/**
 	 * À quel tiers appartient cette adresse, d'après les domaines déclarés ?
 	 *
 	 * La correspondance exacte l'emporte toujours sur un sous-domaine : si
@@ -166,6 +238,11 @@ class MmimailDomain
 	{
 		$domaine = self::domainOf($email);
 		if ($domaine === '' || empty($declares)) {
+			return 0;
+		}
+		// Un domaine de l'entreprise ne désigne jamais un tiers (RM4272), même
+		// déclaré avant que le réglage existe.
+		if (self::isOwn($domaine)) {
 			return 0;
 		}
 
@@ -221,6 +298,14 @@ class MmimailDomain
 		}
 		if ((int) $fk_soc <= 0) {
 			$this->error = 'Tiers manquant';
+
+			return -1;
+		}
+
+		// Un domaine de l'entreprise n'appartient à aucun tiers (RM4272).
+		if (self::isOwn($domaine)) {
+			$this->error = 'Ce domaine est celui de l\'entreprise ('.$domaine.') :'
+				.' il ne peut pas être déclaré pour un tiers (Configuration du module, « Domaines de l\'entreprise »).';
 
 			return -1;
 		}

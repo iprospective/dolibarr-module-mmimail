@@ -272,7 +272,8 @@ class MmimailLive
 			}
 			$email = isset($l['from']) ? (string) $l['from'] : '';
 			$domaine = MmimailDomain::domainOf($email);
-			if ($domaine === '') {
+			// Les domaines de l'entreprise ne sont pas « à déclarer » (RM4272).
+			if ($domaine === '' || MmimailDomain::isOwn($domaine)) {
 				continue;
 			}
 			if (!isset($out[$domaine])) {
