@@ -328,7 +328,9 @@ class MmimailAgenda
 		// `htmlToText` est une méthode d'instance : un appel statique passerait
 		// le lint et casserait à l'exécution.
 		$parser = new MmimailParser();
-		$text = $parser->htmlToText($get('note'));
+		// Normalisé comme la collecte (RM4285) : sans finalize(), la reprise gardait
+		// des fins de ligne mélangées et des sauts en cascade.
+		$text = MmimailParser::normalizeText($parser->htmlToText($get('note')));
 		$msgid = $get('email_msgid');
 
 		$date = 0;
