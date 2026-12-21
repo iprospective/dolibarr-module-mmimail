@@ -1283,6 +1283,89 @@ function mmimailLightTypes()
 }
 
 /**
+ * État lu / suivi des messages d'une page, en une requête (RM4307).
+ *
+ * L'affichage vient de la base Dolibarr ; la collecte la remet d'accord avec
+ * l'IMAP (refreshFlags). Seuls comptent les emplacements que l'utilisateur peut
+ * lire, et — si la liste est bornée à une boîte ou un dossier — ceux-là
+ * seulement : un message est non lu si l'un d'eux l'est, suivi si l'un d'eux
+ * l'est. `location` est l'emplacement sur lequel agir (le premier d'une boîte
+ * en écriture), 0 si aucune action n'est possible.
+ *
+ * @param  DoliDB $db      Base
+ * @param  User   $user    Utilisateur
+ * @param  int[]  $ids     Messages de la page
+ * @param  array  $filters Filtres de la liste (fk_account, folder, subfolders)
+ * @return array           id => ['seen' => bool, 'flagged' => bool, 'location' => int]
+ */
+function mmimailFlagsOf($db, User $user, array $ids, $filters = array())
+{
+	$ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+	if (empty($ids)) {
+		return array();
+	}
+	dol_include_once('/mmimail/class/mmimailacl.class.php');
+	$comptes = (new MmimailAcl($db))->allowedAccounts($user);
+	if (empty($comptes)) {
+		return array();
+	}
+	$P = MAIN_DB_PREFIX;
+	$sql = "SELECT l.rowid, l.fk_message, l.flag_seen, l.flag_flagged, ac.allow_write";
+	$sql .= " FROM ".$P."mmimail_location l";
+	$sql .= " INNER JOIN ".$P."mmimail_account ac ON ac.rowid = l.fk_account";
+	$sql .= " WHERE l.fk_message IN (".implode(',', $ids).") AND l.state <> 'deleted'";
+	$sql .= " AND l.fk_account IN (".implode(',', array_map('intval', $comptes)).")";
+	if (!empty($filters['fk_account'])) {
+		$sql .= " AND l.fk_account = ".(int) $filters['fk_account'];
+	}
+	if (!empty($filters['folder'])) {
+		$seps = !empty($filters['subfolders']) ? (array) $filters['subfolders'] : array();
+		$sql .= " AND ".mmimailFolderCondition($db, 'l.folder', (string) $filters['folder'], $seps);
+	}
+	$sql .= " ORDER BY l.rowid";
+	$out = array();
+	$res = $db->query($sql);
+	while ($res && ($o = $db->fetch_object($res))) {
+		$id = (int) $o->fk_message;
+		if (!isset($out[$id])) {
+			$out[$id] = array('seen' => true, 'flagged' => false, 'location' => 0);
+		}
+		if (empty($o->flag_seen)) {
+			$out[$id]['seen'] = false;
+		}
+		if (!empty($o->flag_flagged)) {
+			$out[$id]['flagged'] = true;
+		}
+		if (!empty($o->allow_write) && $out[$id]['location'] === 0) {
+			$out[$id]['location'] = (int) $o->rowid;
+		}
+	}
+
+	return $out;
+}
+
+/**
+ * L'étoile « suivi » d'une ligne (RM4307) : pleine si suivi, vide sinon ;
+ * cliquable seulement si une URL d'action est donnée.
+ *
+ * @param  bool   $flagged Suivi
+ * @param  string $url     URL qui bascule le drapeau ('' = lecture seule)
+ * @return string          HTML
+ */
+function mmimailFlagStar($flagged, $url = '')
+{
+	global $langs;
+	$titre = dol_escape_htmltag($langs->trans($flagged ? 'MMIMailFlagged' : 'MMIMailNotFlagged'));
+	$etoile = $flagged ? '<span style="color:#e0a800">★</span>' : '<span class="opacitymedium">☆</span>';
+	if ($url === '') {
+		return '<span title="'.$titre.'">'.$etoile.'</span>';
+	}
+
+	return '<a href="'.$url.'" class="mmimail-star" title="'.$titre.' — '.dol_escape_htmltag($langs->trans($flagged ? 'MMIMailUnflag' : 'MMIMailFlag')).'"'
+		.' style="text-decoration:none">'.$etoile.'</a>';
+}
+
+/**
  * Précharge les rattachements d'une page de liste et le libellé de leurs fiches
  * (RM4274) : une requête pour les liens, une par type de fiche, au lieu d'une
  * requête par message et d'un chargement complet par fiche (1,1 s pour 200

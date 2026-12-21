@@ -339,8 +339,19 @@ $avecEvenement = $calendrier->countEventsFor(array_map(function ($o) {
 mmimailPreloadLinks($db, array_map(function ($o) {
 	return (int) $o->rowid;
 }, $lignesPage));
+// État lu / suivi de la page, d'après la base (RM4307) : la collecte le tient à
+// jour depuis l'IMAP. L'étoile n'agit que sur une boîte en écriture.
+$drapeaux = mmimailFlagsOf($db, $user, array_map(function ($o) {
+	return (int) $o->rowid;
+}, $lignesPage), $filters);
+$peutAgirListe = (!empty($user->rights->mmimail->webmail->use) || !empty($user->admin));
 $rows = array();
 foreach ($lignesPage as $obj) {
+	$etat = isset($drapeaux[(int) $obj->rowid]) ? $drapeaux[(int) $obj->rowid] : array('seen' => true, 'flagged' => false, 'location' => 0);
+	$urlEtoile = ($peutAgirListe && $etat['location'] > 0)
+		? mmimailWebmailUrl(array('action' => 'setflag', 'location' => $etat['location'], 'flag' => 'flagged',
+			'value' => $etat['flagged'] ? 0 : 1, 'token' => newToken()))
+		: '';
 	$sides = mmimailSidesOf($db, (int) $obj->rowid, $obj->direction);
 	$peerAddr = $sides['peer'];
 	$rows[] = array(
@@ -362,11 +373,13 @@ foreach ($lignesPage as $obj) {
 		'links'     => mmimailLinksToHtml($db, (int) $obj->rowid, 3),
 		'location'  => '',
 		'size'      => mmimailHumanSize((int) $obj->size_bytes),
+		'unread'    => !$etat['seen'],
+		'flag'      => mmimailFlagStar($etat['flagged'], $urlEtoile),
 	);
 }
 
 print MmiExchanges::render($rows, array(
-	'columns' => array('date', 'way', 'peer', 'staff', 'subject', 'links', 'size'),
+	'columns' => array('flag', 'date', 'way', 'peer', 'staff', 'subject', 'links', 'size'),
 	'empty'   => $langs->trans("MMIMailNoMessage"),
 ));
 print '</div>'; // #mmimail-list

@@ -265,6 +265,7 @@ class MmiExchanges
 	public static function columns()
 	{
 		return array(
+			'flag'     => array('label' => '', 'class' => 'center nowraponall'),
 			'date'     => array('label' => 'Date', 'class' => 'nowraponall'),
 			'channel'  => array('label' => 'MMIExchangeChannel', 'class' => 'nowraponall'),
 			'way'      => array('label' => 'MMIExchangeWay', 'class' => 'center nowraponall'),
@@ -280,7 +281,7 @@ class MmiExchanges
 	/** Colonnes de l'onglet d'une fiche : le canal compte, la taille non. */
 	const COLUMNS_TAB = array('date', 'channel', 'way', 'peer', 'staff', 'subject', 'links', 'location');
 	/** Colonnes de la liste générale : la taille compte, le canal est toujours « email ». */
-	const COLUMNS_LIST = array('date', 'way', 'peer', 'staff', 'subject', 'links', 'location', 'size');
+	const COLUMNS_LIST = array('flag', 'date', 'way', 'peer', 'staff', 'subject', 'links', 'location', 'size');
 
 	/**
 	 * Une cellule. Pure : elle ne lit que la ligne qu'on lui donne.
@@ -341,6 +342,8 @@ class MmiExchanges
 				return dol_escape_htmltag((string) (isset($row['location']) ? $row['location'] : ''));
 			case 'size':
 				return isset($row['size']) ? (string) $row['size'] : '';
+			case 'flag':
+				return isset($row['flag']) ? (string) $row['flag'] : '';
 		}
 		return '';
 	}
@@ -392,7 +395,8 @@ class MmiExchanges
 		}
 
 		foreach ((array) $rows as $row) {
-			$out .= '<tr class="oddeven">';
+			// Un message non lu ressort en gras, comme dans toute messagerie (RM4307).
+			$out .= '<tr class="oddeven'.(!empty($row['unread']) ? ' mmimail-unread" style="font-weight:bold' : '').'">';
 			foreach ($columns as $key => $def) {
 				$out .= '<td class="'.$def['class'].'">'.self::cell($key, $row).'</td>';
 			}
