@@ -144,8 +144,14 @@ while ($resql && ($obj = $db->fetch_object($resql))) {
 mmimailPreloadLinks($db, array_map(function ($o) {
 	return (int) $o->rowid;
 }, $lignesPage));
+// État lu / suivi d'après la base (RM4307). Ici on l'affiche seulement : on
+// agit sur un message depuis le webmail.
+$drapeaux = mmimailFlagsOf($db, $user, array_map(function ($o) {
+	return (int) $o->rowid;
+}, $lignesPage), $filters);
 $rows = array();
 foreach ($lignesPage as $obj) {
+	$etat = isset($drapeaux[(int) $obj->rowid]) ? $drapeaux[(int) $obj->rowid] : array('seen' => true, 'flagged' => false, 'location' => 0);
 	// Une seule résolution des deux côtés par ligne : l'appeler deux fois
 	// doublerait les requêtes de la page.
 	$sides = mmimailSidesOf($db, (int) $obj->rowid);
@@ -167,6 +173,8 @@ foreach ($lignesPage as $obj) {
 		'links'     => mmimailLinksToHtml($db, (int) $obj->rowid),
 		'location'  => mmimailLocationLabel($db, (int) $obj->rowid, $user),
 		'size'      => mmimailHumanSize((int) $obj->size_bytes),
+		'unread'    => !$etat['seen'],
+		'flag'      => mmimailFlagStar($etat['flagged']),
 	);
 }
 
