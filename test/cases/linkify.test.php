@@ -53,6 +53,32 @@ MmimailTestRun::same('Écrire à <a href="mailto:contact@exemple.example">contac
 MmimailTestRun::same($a('https://exemple.example/?mail=a@b.example'), $L('https://exemple.example/?mail=a@b.example'),
 	'une adresse DANS une URL ne fait pas un second lien');
 
+MmimailTestRun::group('Liens : téléphones');
+
+$t = function ($affiche, $compose) {
+	return '<a href="tel:'.$compose.'">'.$affiche.'</a>';
+};
+MmimailTestRun::same('T&eacute;l. : '.$t('01 23 45 67 89', '0123456789').'.', $L('Tél. : 01 23 45 67 89.'), 'numéro français en paires, point final hors du lien');
+MmimailTestRun::same($t('06.12.34.56.78', '0612345678'), $L('06.12.34.56.78'), 'séparé par des points');
+MmimailTestRun::same($t('06-12-34-56-78', '0612345678'), $L('06-12-34-56-78'), 'séparé par des tirets');
+MmimailTestRun::same($t('0612345678', '0612345678'), $L('0612345678'), 'sans séparateur');
+MmimailTestRun::same($t('+33 (0)1 23 45 67 89', '+33123456789'), $L('+33 (0)1 23 45 67 89'), 'international, « (0) » retiré du numéro composé');
+MmimailTestRun::same($t('+33 6 12 34 56 78', '+33612345678'), $L('+33 6 12 34 56 78'), 'international, mobile');
+MmimailTestRun::same($t('+44 20 7946 0958', '+442079460958'), $L('+44 20 7946 0958'), 'international, groupes inégaux');
+MmimailTestRun::same($t('tel:+33612345678', '+33612345678'), $L('tel:+33612345678'), 'un « tel: » déjà écrit');
+MmimailTestRun::same($t('01&nbsp;23&nbsp;45&nbsp;67&nbsp;89', '0123456789'), $L("01\u{00A0}23\u{00A0}45\u{00A0}67\u{00A0}89"), 'espaces insécables (signatures)');
+MmimailTestRun::same('('.$t('01 23 45 67 89', '0123456789').')', $L('(01 23 45 67 89)'), 'entre parenthèses');
+
+// Ce qui n'est pas un téléphone.
+foreach (array('2026-12-22', '01/02/2026', '22.12.2026', 'PR2408-025911', 'CO2506-008697', '1 234,56 €', '192.168.1.10',
+	'SIRET 012 345 678 00012', '01234567890123', 'v19.0.4', '+33', 'commande 12345678') as $pasTel) {
+	MmimailTestRun::ok(strpos($L($pasTel), 'tel:') === false, 'pas un téléphone : « '.$pasTel.' »');
+}
+MmimailTestRun::same($a('https://exemple.example/rappel/0123456789'), $L('https://exemple.example/rappel/0123456789'),
+	'un numéro dans une URL ne fait pas un second lien');
+MmimailTestRun::same('<a href="mailto:0612345678@sms.example">0612345678@sms.example</a>', $L('0612345678@sms.example'),
+	'ni dans une adresse email');
+
 MmimailTestRun::group('Liens : sûreté');
 
 $s = $L('<script>alert(1)</script> https://exemple.example');
