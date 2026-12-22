@@ -1289,9 +1289,17 @@ function mmimailLightTypes()
  * seulement des entités. Une URL s'arrête donc au premier blanc, guillemet ou
  * chevron échappé (« &lt;https://…&gt; ») ; la ponctuation qui la suit dans la
  * phrase (point, virgule, parenthèse fermante non ouverte…) n'en fait pas partie.
- * Seuls http, https (et www., complété en http://) et les adresses email
- * deviennent des liens : un « javascript: » reste du texte. Les liens web
- * s'ouvrent dans un nouvel onglet, sans transmettre l'adresse de Dolibarr.
+ * Seuls http, https (et www., complété en http://), les adresses email et les
+ * numéros de téléphone deviennent des liens : un « javascript: » reste du texte.
+ * Les liens web s'ouvrent dans un nouvel onglet, sans transmettre l'adresse de
+ * Dolibarr.
+ *
+ * Téléphones (RM4332, complément) : un numéro français (0 + 9 chiffres, en paires
+ * séparées ou non par espace, point, tiret ou espace insécable), un numéro
+ * international (+indicatif, « (0) » toléré, 8 à 15 chiffres) et un « tel: » déjà
+ * écrit. Un numéro suivi d'autres chiffres (SIRET, référence) n'en est pas un ;
+ * dates, montants, références de documents et adresses IP ne sont pas pris. Le
+ * lien compose le numéro sans séparateurs ni « (0) ».
  *
  * @param  string $escaped Texte échappé
  * @return string          Le même texte, avec des liens
@@ -1299,7 +1307,7 @@ function mmimailLightTypes()
 function mmimailLinkify($escaped)
 {
 	$escaped = (string) $escaped;
-	if ($escaped === '' || (stripos($escaped, 'http') === false && stripos($escaped, 'www.') === false && strpos($escaped, '@') === false)) {
+	if ($escaped === '' || !preg_match('~https?:|www\.|@|\d~i', $escaped)) {
 		return $escaped;
 	}
 	// L'échappement de Dolibarr passe par htmlentities : « » », un guillemet, une
@@ -1308,8 +1316,22 @@ function mmimailLinkify($escaped)
 	$fin = '(?:&(?:lt|gt|quot|#0?39|apos|laquo|raquo|lsquo|rsquo|ldquo|rdquo|sbquo|bdquo|nbsp|hellip);)';
 	$url = '(?<![\w@./-])(?:https?://|www\.)(?:(?!'.$fin.')[^\s"\'<>])+';
 	$mail = '(?<![\w.%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}(?![\w-])';
+	// Séparateurs d'un numéro : espace, point, tiret, espace insécable (échappée ou non).
+	$sep = '(?:[ .\-]|&nbsp;|\x{00A0}|\x{202F})';
+	$tel = '(?<![\w+#&/.,-])(?:tel:)?(?:0[1-9](?:'.$sep.'?\d{2}){4}'
+		.'|\+\d{1,3}(?:'.$sep.'?\(0\))?(?:'.$sep.'?\d{1,4}){2,6})(?!'.$sep.'?\d)(?![\w])';
 
-	return preg_replace_callback('~('.$url.')|('.$mail.')~iu', function ($m) {
+	return preg_replace_callback('~('.$url.')|('.$mail.')|('.$tel.')~iu', function ($m) {
+		if (isset($m[3]) && $m[3] !== '') {
+			$numero = preg_replace('~^tel:~i', '', $m[3]);
+			$chiffres = preg_replace('~[^\d+]~', '', str_replace('(0)', '', $numero));
+			$n = strlen(ltrim($chiffres, '+'));
+			if ($n < 8 || $n > 15) {
+				return $m[0];                     // trop court ou trop long : pas un téléphone
+			}
+
+			return '<a href="tel:'.$chiffres.'">'.$m[3].'</a>';
+		}
 		if (!empty($m[1])) {
 			$lien = $m[1];
 			$reste = '';
