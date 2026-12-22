@@ -1283,6 +1283,83 @@ function mmimailLightTypes()
 }
 
 /**
+ * Rend cliquables les adresses web et email d'un texte DÉJÀ ÉCHAPPÉ (RM4332).
+ *
+ * Appliquée après dol_escape_htmltag : le texte ne contient alors aucune balise,
+ * seulement des entités. Une URL s'arrête donc au premier blanc, guillemet ou
+ * chevron échappé (« &lt;https://…&gt; ») ; la ponctuation qui la suit dans la
+ * phrase (point, virgule, parenthèse fermante non ouverte…) n'en fait pas partie.
+ * Seuls http, https (et www., complété en http://) et les adresses email
+ * deviennent des liens : un « javascript: » reste du texte. Les liens web
+ * s'ouvrent dans un nouvel onglet, sans transmettre l'adresse de Dolibarr.
+ *
+ * @param  string $escaped Texte échappé
+ * @return string          Le même texte, avec des liens
+ */
+function mmimailLinkify($escaped)
+{
+	$escaped = (string) $escaped;
+	if ($escaped === '' || (stripos($escaped, 'http') === false && stripos($escaped, 'www.') === false && strpos($escaped, '@') === false)) {
+		return $escaped;
+	}
+	// L'échappement de Dolibarr passe par htmlentities : « » », un guillemet, une
+	// espace insécable deviennent des entités qui CLOSENT une URL ; « &amp; » et
+	// une lettre accentuée (&eacute;) en font partie.
+	$fin = '(?:&(?:lt|gt|quot|#0?39|apos|laquo|raquo|lsquo|rsquo|ldquo|rdquo|sbquo|bdquo|nbsp|hellip);)';
+	$url = '(?<![\w@./-])(?:https?://|www\.)(?:(?!'.$fin.')[^\s"\'<>])+';
+	$mail = '(?<![\w.%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}(?![\w-])';
+
+	return preg_replace_callback('~('.$url.')|('.$mail.')~iu', function ($m) {
+		if (!empty($m[1])) {
+			$lien = $m[1];
+			$reste = '';
+			// Ponctuation de fin de phrase : hors du lien. Une parenthèse fermante
+			// n'est gardée que si l'URL en a ouvert une (https://fr.wikipedia.org/wiki/X_(Y)).
+			while ($lien !== '') {
+				$c = substr($lien, -1);
+				if ($c === ';' && preg_match('~&(?:[a-z]+|#\d+);$~i', $lien)) {
+					break;                        // le « ; » d'une entité (&eacute;) : pas une ponctuation
+				}
+				if (strpos('.,;:!?]', $c) !== false || ($c === ')' && substr_count($lien, '(') < substr_count($lien, ')'))) {
+					$reste = $c.$reste;
+					$lien = substr($lien, 0, -1);
+					continue;
+				}
+				break;
+			}
+			if (preg_match('~^(?:https?://|www\.)$~i', $lien)) {
+				return $m[0];                     // rien après le préfixe : pas un lien
+			}
+			$href = (stripos($lien, 'www.') === 0) ? 'http://'.$lien : $lien;
+
+			return '<a href="'.$href.'" target="_blank" rel="noopener noreferrer nofollow">'.$lien.'</a>'.$reste;
+		}
+
+		return '<a href="mailto:'.$m[2].'">'.$m[2].'</a>';
+	}, $escaped);
+}
+
+/**
+ * Les liens d'un email HTML s'ouvrent dans un nouvel onglet, sans référent
+ * (RM4332) : cliquer un lien ne doit ni quitter Dolibarr ni lui révéler
+ * l'adresse de l'ERP. À appliquer au HTML déjà nettoyé (dol_htmlwithnojs).
+ *
+ * @param  string $html HTML nettoyé
+ * @return string
+ */
+function mmimailLinksNewTab($html)
+{
+	return preg_replace_callback('~<a\b([^>]*)>~i', function ($m) {
+		$attrs = preg_replace('~\s(?:target|rel)\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)~i', '', $m[1]);
+		if (!preg_match('~\shref\s*=~i', $attrs)) {
+			return '<a'.$attrs.'>';               // ancre sans lien : laissée telle quelle
+		}
+
+		return '<a'.$attrs.' target="_blank" rel="noopener noreferrer nofollow">';
+	}, (string) $html);
+}
+
+/**
  * État lu / suivi des messages d'une page, en une requête (RM4307).
  *
  * L'affichage vient de la base Dolibarr ; la collecte la remet d'accord avec

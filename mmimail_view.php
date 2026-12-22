@@ -278,7 +278,8 @@ if ($original !== null && $original['html'] !== '') {
 	$html = dol_htmlwithnojs($original['html']);
 	$html = preg_replace('#<img[^>]+src=["\']https?://[^"\']*["\'][^>]*>#i',
 		'<span class="opacitymedium">['.$langs->trans("Image").']</span>', $html);
-	print '<div class="mmimail-body">'.$html.'</div>';
+	// Ses liens s'ouvrent à côté, sans référent (RM4332).
+	print '<div class="mmimail-body">'.mmimailLinksNewTab($html).'</div>';
 } else {
 	$text = ($original !== null && $original['text'] !== '') ? $original['text'] : (string) $message->body_text;
 	print '<div class="mmimail-body"><pre style="white-space:pre-wrap;font-family:inherit;margin:0">';
@@ -288,7 +289,8 @@ if ($original !== null && $original['html'] !== '') {
 	// Normalisé à l'affichage (RM4285) : les emails repris de l'agenda avant la
 	// correction ont des fins de ligne mélangées et des sauts en cascade.
 	dol_include_once('/mmimail/class/mmimailparser.class.php');
-	print dol_escape_htmltag(MmimailParser::normalizeText($text), 0, 1);
+	// Adresses web et email cliquables, APRÈS l'échappement (RM4332).
+	print mmimailLinkify(dol_escape_htmltag(MmimailParser::normalizeText($text), 0, 1));
 	print '</pre></div>';
 	if (!empty($message->is_truncated)) {
 		print '<div class="opacitymedium small">'.$langs->trans("MMIMailTruncated").'</div>';

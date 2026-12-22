@@ -547,7 +547,7 @@ if ($openId > 0) {
 		// Normalisé à l'affichage (RM4285), comme la vue complète.
 		dol_include_once('/mmimail/class/mmimailparser.class.php');
 		$corps = MmimailParser::normalizeText((string) $message->body_text);
-		print '<pre style="white-space:pre-wrap;word-break:break-word">'.dol_escape_htmltag($corps, 0, 1).'</pre>';
+		print '<pre style="white-space:pre-wrap;word-break:break-word">'.mmimailLinkify(dol_escape_htmltag($corps, 0, 1)).'</pre>';
 		if (!empty($message->is_truncated)) {
 			print '<div class="opacitymedium small">'.$langs->trans("MMIMailBodyTruncated").'</div>';
 		}
