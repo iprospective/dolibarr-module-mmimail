@@ -1,5 +1,5 @@
 <?php
-/* Copyright (C) 2026 MMI Mathieu Moulin iProspective <contact@iprospective.fr>
+/* Copyright (C) 2026 MMI le demandeur Moulin iProspective <contact@iprospective.fr>
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -8,7 +8,7 @@
  * \ingroup mmimail
  * \brief   Clés étrangères, suppressions suivies, rattachements orphelins (RM4276).
  *
- * Décision de Mathieu : poser les clés étrangères dans mmimail, modèle repris par
+ * Décision de le demandeur : poser les clés étrangères dans mmimail, modèle repris par
  * mmiexchanges (RM4275).
  *
  * Ce qui est protégé :

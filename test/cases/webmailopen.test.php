@@ -1,5 +1,5 @@
 <?php
-/* Copyright (C) 2026 MMI Mathieu Moulin iProspective <contact@iprospective.fr>
+/* Copyright (C) 2026 MMI le demandeur Moulin iProspective <contact@iprospective.fr>
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -9,7 +9,7 @@
  * \brief   Le message ouvert prend la place de la liste (RM4257).
  *
  * Affiché sous la liste de 50 lignes, le message ouvert passait inaperçu. Retour
- * de Mathieu : le message doit prendre la place de la liste, et un bouton faire
+ * de le demandeur : le message doit prendre la place de la liste, et un bouton faire
  * l'opération inverse.
  *
  * Ce qui est protégé :
@@ -53,7 +53,7 @@ MmimailTestRun::ok(strpos($page, "mmimailWebmailUrl(array('id' => (int) \$obj->r
 
 MmimailTestRun::group('Webmail : le résultat d\'une action se voit, email ouvert');
 
-// Retour de Mathieu : « marquer non lu » ne changeait rien. La boîte était en
+// Retour de le demandeur : « marquer non lu » ne changeait rien. La boîte était en
 // lecture seule et le refus s'affichait dans la liste, masquée par l'email ouvert.
 $z3 = strpos($page, 'zone 3 : le message ouvert');
 $liste = substr($page, 0, $z3);
